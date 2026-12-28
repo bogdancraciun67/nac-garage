@@ -239,6 +239,8 @@ This app stands on the work of others:
 
 No code of these projects is in this repository. If you like Garage, give them a star too.
 
+**Who made it:** the ideas, the two cars and every test in them are [bogdancraciun67](https://github.com/bogdancraciun67)'s. The code, the tests on the PC and this page were written by [Claude Code](https://claude.com/claude-code), Anthropic's coding assistant.
+
 ## Licence
 
 [PolyForm Noncommercial 1.0.0](LICENSE), the same as nac_unchained: free for your own car, study and hobby, not for sale.
