@@ -1,0 +1,9 @@
+Use the Windows command prompt (cmd), not PowerShell, in the folder with car-info.sh.
+
+1. START, before the drive:
+
+ssh root@192.168.4.2 "mkdir -p /tmp/car-info && cd /tmp/car-info && cat > new && mv new car-info.sh && sh car-info.sh start" < car-info.sh
+
+2. FETCH, after the drive, ignition on, before you lock the car:
+
+ssh root@192.168.4.2 "sh /tmp/car-info/car-info.sh fetch" > my-car.txt

@@ -16,3 +16,4 @@ MULTIDRIVE_*.qml
 
 __pycache__/
 *.exe
+my-car*.txt

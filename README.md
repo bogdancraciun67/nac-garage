@@ -21,6 +21,10 @@
 
 1.9 differs from 1.8 only in the *Mods* pages and the two scripts behind them: it can also move the cluster map of nac_unchained 2.0. If you want exactly what runs in our 508, install 1.8 (`.\garage.cmd 508 install 1.8`) and take nac_unchained at commit `243e08b` ([ZIP](https://github.com/Omelnyk55/nac_unchained/archive/243e08b.zip)), the last state before release 2.0.
 
+## Your car isn't listed? Help me to add it
+
+Do you have a **petrol, diesel or other hybrid or electric** car with NAC Wave 4 and root access? Record one normal drive with a small script that only reads, and send me the file. With it I can improve Garage and extend it to more cars: **[how to do it](car-info/README.md)** ([ZIP](car-info/Garage-car-info.zip)).
+
 ## What it shows
 
 The pages below are the real ones, drawn by the car's original software in an emulated head unit on a PC. The live values are recordings from the 508. The older drives, the prices and the sprint times are examples, so that the lists aren't empty.
