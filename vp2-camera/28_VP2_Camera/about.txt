@@ -1,0 +1,5 @@
+# What install-all.sh and uninstall-all.sh of nac_unchained show about this mod (see 08_Rear_Camera_Tweaks/about.txt).
+NAME=VP2 Camera
+INFO=for cars with VisioPark 2 (front and rear camera): the camera on the whole wide screen, sharper, front camera by pressing the Car key twice
+ALT=08
+FIRMWARE=44.07.33.32

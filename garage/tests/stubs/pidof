@@ -1,0 +1,3 @@
+#!/bin/sh
+o=; for d in "$GARAGE_PROC"/[0-9]*; do [ -e "$d/comm" ] && read -r c <"$d/comm" && [ "$c" = "$1" ] && o="$o${o:+ }${d##*/}"; done
+[ -n "$o" ] && echo "$o"

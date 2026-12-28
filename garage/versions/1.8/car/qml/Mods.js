@@ -1,0 +1,172 @@
+.pragma library
+// The mods of nac_unchained as the page "Mods" shows them: names, explanations, and what can be adjusted. Mods and settings that are
+// newer than this file are listed too, but only to be read. garage\tests\mods_known.py says what a newer nac_unchained has added.
+
+var INFO = {
+    "01": {name: "Android Auto starts by itself", text: "Android Auto opens as soon as the phone is plugged in, without a tap on the screen, as CarPlay does.",
+           when: "A change counts from the next time the phone is plugged in."},
+    "02": {name: "Wireless phone", laptop: true,
+           text: "Android Auto and CarPlay without the cable. The NAC has to be a Wi-Fi hotspot for it and switches its Bluetooth off meanwhile."},
+    "03": {name: "Phone on the whole screen", text: "Android Auto and CarPlay over the whole width of the screen, without the panels at the sides. It changes some bytes in the NAC's own program files and puts exactly those back when it is switched off."},
+    "04": {name: "Map copy for the cluster", laptop: true, text: "The older way to bring the phone's map to the cluster. \u201cPhone map in the cluster\u201d took its place; the two are never installed together."},
+    "05": {name: "Smoother screen and touch", text: "The NAC draws 49 instead of 24 pictures a second and reacts to a touch 0.09 s sooner; Android Auto is asked for 60 pictures a second. From version 4 on the map of CarPlay can be moved with a finger."},
+    "06": {name: "Phone map in the cluster", text: "The phone's own navigation in the instrument cluster: its map, and the next turn on the right.",
+           sure: "Unplug the phone first. The map goes away at once and only comes back after a restart of the NAC.", unplug: true},
+    "07": {name: "Less in the background", laptop: true, text: "Five programs that only take measurements for the maker do not start. It is switched with the laptop only."},
+    "08": {name: "Rear camera", text: "The camera picture over the whole width of the screen, larger and sharper. Only for cars with one camera at the back, so not for the 508."},
+    "09": {name: "Themes", text: "Two more colour themes, Sapphire and Cashmere. The car only offers them when its coding allows all eight."},
+    "10": {name: "Music in the cluster", text: "Title and artist of the phone's music in the instrument cluster, with CarPlay also the cover. With Android Auto the source is then called \u201cUSB\u201d; an iPhone has to be on the cable. Each of its four settings changes one byte in the NAC's own program files; that byte is put back when it is switched off."},
+    "28": {name: "Front and rear camera", again: true, text: "The camera picture over the whole width of the screen, sharper and with more contrast. Pressing the Car key twice opens the front camera. Only for cars with a camera in front and one behind, so not for the e-2008. If it makes trouble it switches itself off, and the car's own picture is back."}
+}
+var NOT_FOR = {"08": "508", "28": "e2008"}       // 08 draws the picture of one rear camera (VisioPark 1), 28 those of a front and a rear one (VisioPark 2)
+var WHEN = "A change counts after the next restart of the NAC."
+
+function name(id, mod) {                          // a mod newer than this list: by the name of its folder, "11-lane-colours" -> "11 lane colours"
+    return INFO[id] ? INFO[id].name : mod && mod.name ? "Mod " + mod.name.replace(/-/g, " ") : "Mod " + id
+}
+function text(mod) { return INFO[mod.id] ? INFO[mod.id].text : "This mod is newer than this version of Garage, so Garage only shows it. It is changed with the laptop." }
+function switchable(id) { return !!INFO[id] && !INFO[id].laptop }
+
+// one line below the name: what is not as usual
+function note(mod, car, all) {
+    if (mod.mark === "none") {
+        if (NOT_FOR[mod.id] && NOT_FOR[mod.id] === car) return "Not for this car"
+        if (mod.id === "04" && all.some(function(m) { return m.id === "06" && m.mark !== "none" })) return "Not together with \u201c" + INFO["06"].name + "\u201d"
+        return "Not installed. Needs the laptop"
+    }
+    if (mod.tripped) return mod.why ? "Switched itself off: " + mod.why : "It stepped aside by itself: something did not work"
+    if (mod.by === "recovery") return "Switched off by the recovery, because the NAC did not start properly"
+    if (mod.live !== "none" && mod.mark !== mod.live) return (mod.mark === "on" ? "On" : "Off") + " after the next restart of the NAC"
+    if (!INFO[mod.id]) return "Newer than this Garage. Changed with the laptop"
+    return ""
+}
+function warning(mod) {                           // for the explanation behind the "i"
+    if (!mod.tripped) return ""
+    return (mod.why ? "It switched itself off: " + mod.why : "It stepped aside by itself: something did not work") +
+        (INFO[mod.id] && INFO[mod.id].again ? ". Switched off and on again it gets a new try." : ". More about it on the laptop.")
+}
+function installed(all) { return all.filter(function(m) { return m.mark !== "none" }).length }
+function running(all) { return all.filter(function(m) { return m.live === "on" }).length }
+
+// the question after a restart, from the lines of /tmp/garage/ask: "mod 05 on" is what taking back would do
+function asked(text) {
+    return text.split("\n").map(function(line) {
+        var w = line.trim().split(" ")
+        if (w[0] === "mod" && INFO[w[1]]) return "\u201c" + name(w[1]) + "\u201d is " + (w[2] === "on" ? "off" : "on") + "."
+        if (w[0] === "config" && INFO[w[1]]) return "\u201c" + name(w[1]) + "\u201d has new settings."
+        return ""
+    }).filter(function(x) { return x })
+}
+
+// What happened since Garage was open the last time, from the lines of /opt/garage/state/news -> {title, text, mods} or null. Who writes them:
+// garage.sh "crash PROGRAM" and "tripped NN ...", helper.sh "interrupted|unconfirmed|lost NN ...", rescue.sh "rescue WHEN;FAILED;TORN;MODS".
+var SCREENS = {InternetApplication: "Applications", PpsApplication: "i-Cockpit Amplify"}
+var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+function news(text) {
+    var title = "", lines = [], mods = false
+    function add(head, line) { title = title || head; lines.push(line) }
+    text.split("\n").forEach(function(line) {
+        var what = line.split(" ")[0], rest = line.slice(what.length + 1).trim()
+        var which = rest.split(" ").filter(function(id) { return INFO[id] }).map(function(id) { return "\u201c" + name(id) + "\u201d" }).join(", ")
+        if (what === "crash") add("Garage stepped aside", (SCREENS[rest] ? "\u201c" + SCREENS[rest] + "\u201d" : "A program of the NAC") + " had crashed, and Garage took its pages away. They are back now.")
+        if (what === "rescue") {
+            var r = rest.split(";"), day = /^(202[5-9]|20[3-9][0-9])-([01][0-9])-([0-3][0-9])/.exec(r[0]), n = r[3] ? r[3].split(",").length : 0
+            mods = mods || n > 0
+            add("Garage was switched off", "The NAC " + (Number(r[1]) > 0 ? "did not start properly " + Number(r[1]) : "was torn off or restarted with the knob " + (Number(r[2]) || "several")) + " times in a row. Garage" +
+                (n ? " and " + n + (n === 1 ? " mod were" : " mods were") : " was") + " switched off" + (day ? " on " + Number(day[3]) + " " + MONTHS[Number(day[2]) - 1] : "") + "." +
+                (n ? " The mods stay off until you switch them on again." : ""))
+        }
+        if (what === "tripped" && which) {
+            var one = which.indexOf("\u201d, \u201c") < 0
+            mods = true
+            add(one ? "A mod switched itself off" : "Mods switched themselves off", which + (one ? " did not work as it should and has" : " did not work as they should and have") +
+                " switched " + (one ? "itself" : "themselves") + " off. The car has its own again. \u201cMods\u201d tells more.")
+        }
+        if (what === "interrupted" && which) add("A change was taken back", "The last change was interrupted. " + which + ": as before.")
+        if (what === "unconfirmed" && which) add("A change was taken back", "Nobody confirmed the last change. " + which + ": as before.")
+        if (what === "lost" && which) add("Older settings", "The older settings of " + which + " can't be used any more. \u201cStandard\u201d brings the mod's own values.")
+    })
+    return lines.length ? {title: title, text: lines.join("\n"), mods: mods} : null
+}
+
+// ---- what can be adjusted ----
+// fresh: only newer versions of the mod have it; it is offered when it is in the mod's settings file
+// key: as in the mod's own settings file (y and zoom together make SRC_FULL, the part of the phone's 800 x 480 picture that the cluster shows)
+var ADJUST = {
+    "06": [{key: "inset_bottom", name: "Android Auto: car and cards higher up", from: 0, to: 100, step: 4},
+           {key: "y", name: "Picture up / down", from: 0, to: 280, step: 2},
+           {key: "zoom", name: "Zoom", from: 100, to: 190, step: 5, unit: "%"},
+           {key: "density", name: "Size of writing and signs", from: 100, to: 200, step: 5},
+           {key: "theme", name: "Colours", names: ["Phone", "Light", "Dark"], values: [0, 1, 2]},
+           {key: "TURNS", name: "Turns beside the map", names: ["Off", "Simple", "All"], values: [0, 15, 17]},
+           {key: "CARPLAY_CLUSTER_FPS", name: "CarPlay: pictures a second", from: 5, to: 30, step: 1},
+           {key: "CARPLAY_TURNS", name: "CarPlay: turns beside the map", names: ["Off", "On"], values: [0, 1], fresh: true}],
+    "05": [{key: "FULL_FRAME_RATE", name: "Screen at 49 pictures a second", names: ["Off", "On"], values: [0, 1]},
+           {key: "FAST_TOUCH", name: "Quick touch", names: ["Off", "On"], values: [0, 1]},
+           {key: "AA_60FPS", name: "Android Auto at 60 pictures a second", names: ["Off", "On"], values: [0, 1]},
+           {key: "CARPLAY_MAP_DRAG", name: "Move the map of CarPlay", names: ["Off", "On"], values: [0, 1], fresh: true}],
+    "03": [{key: "SIDEBARS", name: "Hide the panels at the sides", names: ["Off", "On"], values: [0, 1]},
+           {key: "CARPLAY_FULLSCREEN", name: "CarPlay too", names: ["Off", "On"], values: [0, 1]}],
+    "08": [{key: "zoom", name: "Zoom", from: 100, to: 150, step: 5, unit: "%"},
+           {key: "zoomy", name: "Zoom around this height", from: 0, to: 100, step: 5, unit: "%", start: 50},
+           {key: "rcas", name: "Sharper", from: 0, to: 100, step: 5, unit: "%"}],
+    "10": [{key: "AA_TRACK_TEXT", name: "Android Auto: title and artist", names: ["Off", "On"], values: [0, 1], fresh: true},
+           {key: "CARPLAY_TEXT", name: "CarPlay: title and artist", names: ["Off", "On"], values: [0, 1], fresh: true},
+           {key: "CARPLAY_COVER", name: "CarPlay: cover, with the title", names: ["Off", "On"], values: [0, 1], fresh: true},
+           {key: "COVER_FRESH", name: "CarPlay: a new cover with each track", names: ["Off", "On"], values: [0, 1], fresh: true}],
+    "28": [{key: "fullscreen", name: "Whole screen", names: ["Off", "On"], values: [0, 2]},
+           {key: "rcas", name: "Sharper", from: 0, to: 100, step: 5, unit: "%"},
+           {key: "contrast", name: "Contrast", from: 0, to: 100, step: 5, unit: "%"},
+           {key: "vibrance", name: "Colours", from: 0, to: 100, step: 5, unit: "%"},
+           {key: "black", name: "Darker black (less at night)", from: 0, to: 30, step: 2},
+           {key: "denoise", name: "Less noise in the dark", from: 0, to: 100, step: 5, unit: "%"},
+           {key: "double_click_camera", name: "Car key twice: front camera", names: ["Off", "On"], values: [0, 1]}]
+}
+function offered(id, set) { return (ADJUST[id] || []).filter(function(p) { return !p.fresh || (set && set[p.key] !== undefined && set[p.key] !== "") }) }
+function others(mod) {                            // [[KEY, VALUE], ...]: every other setting of the mod, only to be read
+    var list = [], shown = {SRC_FULL: 1}
+    offered(mod.id, mod.set).forEach(function(p) { shown[p.key] = 1 })
+    ;[mod.set, mod.rest].forEach(function(all) { for (var k in all || {}) if (!shown[k]) list.push([k, all[k]]) })
+    return list
+}
+// as the mods' author ships them; 06 depends on the cluster: 354 lines are to be seen in the 508's (Cirocco), 480 in the e-2008's (Visteon).
+// On the Cirocco the car then sits on the lower edge: there it is the height that owners of a 508 recommend for Google Maps, as tools/nac-mods/mods.py installs it
+function standard(id, set) {
+    if (id === "06") {
+        var tall = Number(set.FULL_HEIGHT) >= 440
+        var six = {inset_bottom: tall ? 8 : 60, y: tall ? 0 : 80, zoom: 100, density: 130, theme: 2, TURNS: 17, CARPLAY_CLUSTER_FPS: 15}
+        offered(id, set).forEach(function(p) { if (p.fresh) six[p.key] = 1 })
+        return six
+    }
+    if (id === "08") return {zoom: 100, rcas: 0}      // the height it zooms around has no known standard
+    if (id === "28") return {fullscreen: 2, rcas: 70, contrast: 90, vibrance: 85, black: 12, denoise: 0, double_click_camera: 1}
+    var s = {}
+    offered(id, set).forEach(function(p) { s[p.key] = 1 })
+    return s
+}
+function shape(set) { return Number(set.FULL_HEIGHT) >= 440 ? 480 : 396 }      // lines of the phone's picture at zoom 100
+function part(values, set) {                      // up/down and zoom -> the part: x and width in steps of 8, y and height in steps of 2
+    var full = shape(set), w = Math.round(80000 / values.zoom / 8) * 8, h = Math.round(full * w / 800 / 2) * 2
+    var x = Math.round((800 - w) / 2 / 8) * 8, y = Math.max(0, Math.min(480 - h, 280, Math.round(values.y / 2) * 2))
+    return [x, y, w, h]
+}
+function values(id, set) {                        // from the mod's own words to the page's sliders; a missing one is undefined
+    var v = {}
+    offered(id, set).forEach(function(p) { if (set[p.key] !== undefined && set[p.key] !== "") v[p.key] = Number(set[p.key]) })
+    if (id === "06" && set.SRC_FULL) {
+        var r = set.SRC_FULL.split(",").map(Number)
+        v.y = r[1]; v.zoom = Math.max(100, Math.min(190, Math.round(80000 / r[2] / 5) * 5))
+    }
+    if (id === "08") { if (v.zoom === undefined) v.zoom = 100; if (v.rcas === undefined) v.rcas = 0 }
+    return v
+}
+function changes(id, now, before, set) {          // the words for the helper: only what is different, "" when nothing is
+    var words = []
+    if (id === "06" && (now.y !== before.y || now.zoom !== before.zoom)) words.push("SRC_FULL=" + part(now, set).join(","))
+    offered(id, set).forEach(function(p) {
+        if (id === "06" && (p.key === "y" || p.key === "zoom")) return
+        if (now[p.key] !== undefined && now[p.key] !== before[p.key]) words.push(p.key + "=" + now[p.key])
+    })
+    return words.join(" ")
+}
+function same(a, b) { for (var k in a) if (a[k] !== b[k]) return false; return true }

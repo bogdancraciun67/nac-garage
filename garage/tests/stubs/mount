@@ -1,0 +1,15 @@
+#!/bin/sh
+# mount -o bind FROM TO  |  mount -o remount,rw|ro /
+if [ "$2" = bind ]; then
+    [ "$(cat "$STUB/mount_fails" 2>/dev/null)" != "$4" ] || exit 1
+    [ "$(cat "$STUB/mount_kills" 2>/dev/null)" != "$4" ] || { kill -9 $PPID; exit 1; }
+    if [ -d "$3" ]; then rmdir "$4" && cp -r "$3" "$4" && echo "$4" >"$STUB/folder"; exit; fi
+    t=$4; while [ -e "$t.under" ]; do t=$t.under; done
+    while [ "$t" != "$4" ]; do mv "$t" "$t.under"; t=${t%.under}; done
+    mv "$4" "$4.under" && cp "$3" "$4"
+else
+    to=${2#remount,}
+    [ ! -e "$STUB/ro" ] && [ "$(cat "$STUB/remount_fails" 2>/dev/null)" != "$to" ] || exit 1
+    echo "$to" >>"$STUB/remounts"
+    sed "s|^\(/dev/root / [a-z0-9]* \)r[ow]|\1$to|" "$GARAGE_PROC/mounts" >"$STUB/mounts" && cat "$STUB/mounts" >"$GARAGE_PROC/mounts"
+fi

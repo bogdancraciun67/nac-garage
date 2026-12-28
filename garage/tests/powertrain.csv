@@ -1,0 +1,23 @@
+# what garage.conf says -> what drives the car. Car.js (pages) and powertrain() in garaged.c (reader) must both give the last column
+# car;powertrain;kind
+508;;hybrid
+e2008;;electric
+508;hybrid;hybrid
+e2008;electric;electric
+;petrol;petrol
+;hybrid;hybrid
+;electric;electric
+3008;petrol;petrol
+3008;hybrid;hybrid
+;;unknown
+3008;;unknown
+508;electric;unknown
+508;petrol;unknown
+e2008;petrol;unknown
+e2008;hybrid;unknown
+;diesel;unknown
+;unknown;unknown
+508;unknown;unknown
+;Hybrid;unknown
+508x;;unknown
+E2008;;unknown

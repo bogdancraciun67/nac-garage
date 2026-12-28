@@ -1,0 +1,5 @@
+#!/bin/sh
+[ "$1" != -l ] || shift
+if [ "$(cat "$STUB/folder" 2>/dev/null)" = "$1" ]; then rm -rf "$1" "$STUB/folder"; mkdir -p "$1"; exit; fi
+[ -e "$1.under" ] || exit 1
+t=$1; mv "$t.under" "$t"; while [ -e "$t.under.under" ]; do mv "$t.under.under" "$t.under"; t=$t.under; done

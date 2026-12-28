@@ -1,0 +1,15 @@
+# NAC UNCHAINED - 28 VP2 Camera: watches the three programs, confirms a good start, and switches the mod off after two crashes. Nothing waits for it.
+[Unit]
+Description=NAC UNCHAINED 28 VP2 Camera (guard)
+ConditionPathExists=!/run/prohibit_service_start
+DefaultDependencies=no
+After=nacu28-camera.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'test -f /opt/nac-unchained/features/28-vp2-camera/camera-boot.sh || exit 0; exec /bin/sh /opt/nac-unchained/features/28-vp2-camera/camera-boot.sh guard'
+
+[Install]
+WantedBy=oip-cpi-mandatory.target

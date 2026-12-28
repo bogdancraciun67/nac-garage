@@ -1,0 +1,483 @@
+// pages_test.js - tests the two scripts behind Garage's pages (car/qml/Format.js and Mods.js) with node, without the NAC:
+// the costs against numbers worked out by hand, the settings of the mods against the rules of helper.sh.
+const fs = require("fs"), path = require("path"), vm = require("vm")
+process.env.TZ = "Europe/Bucharest"
+const qml = path.join(__dirname, "..", "car", "qml")
+function load(file, more) {
+    const text = fs.readFileSync(path.join(qml, file), "utf8").replace(/^\.pragma.*$/m, "").replace(/^\.import.*$/gm, "")
+    const box = Object.assign({}, more)
+    vm.runInNewContext(text, box)
+    return box
+}
+const F = load("Format.js", {Fields: load("Fields.js")}), M = load("Mods.js")
+let checks = 0, bad = 0
+function ok(name, got, want) {
+    checks++
+    got = JSON.stringify(got); want = JSON.stringify(want)
+    if (got !== want) { bad++; console.log(`FAIL  ${name}: ${got} instead of ${want}`) }
+}
+function near(name, got, want) { checks++; if (!(Math.abs(got - want) < 1e-9)) { bad++; console.log(`FAIL  ${name}: ${got} instead of ${want}`) } }
+const day = s => new Date(s).getTime() / 1000
+
+// ---- prices
+const file = "# from;one kWh;one litre;% lost while charging;money\n2026-12-23;1.35;7.90;12;lei\n2027-01-15;1.50;8.10;10;lei\n"
+const p = F.prices(file, {price_kwh: "9", price_litre: "9"})
+ok("prices: two lines, garage.conf does not count any more", p.map(x => x.from), ["2026-12-23", "2027-01-15"])
+ok("prices: none anywhere", F.prices("", {price_kwh: "", price_litre: "", money: "\u20ac"}), [])
+ok("prices: rubbish", F.prices("hello\n2026-1-2;1;1;1;lei\n2026-12-23;1\n", {}), [])
+ok("prices: from garage.conf", F.prices("", {price_kwh: "0.30", price_litre: "1.80", money: "\u20ac"}), [{from: "", kwh: 0.3, litre: 1.8, lost: 12, money: "\u20ac"}])
+ok("prices: Windows line ends", F.prices(file.replace(/\n/g, "\r\n")).map(x => x.money), ["lei", "lei"])
+ok("price of a day before the first line", F.priceOn(p, "2026-12-01").kwh, 1.35)
+ok("price of the day it begins", F.priceOn(p, "2027-01-15").kwh, 1.5)
+ok("price of the day before", F.priceOn(p, "2027-01-14").kwh, 1.35)
+ok("day of a drive just after midnight, local time", F.dayKey({start: day("2027-01-15T00:05:00")}), "2027-01-15")
+// one drive: 4.2 kWh used, 1.0 won back, 0.2 from the engine, 1.5 l: 3.0 kWh from the battery = 3.0/0.88 from the socket
+const drive = {start: day("2026-12-24T08:00:00"), used: 4.2, back: 1.0, byengine: 0.2, litres: 1.5}
+near("one drive", F.cost([drive], p).lei, 1.35 * 3.0 / 0.88 + 7.9 * 1.5)
+near("the same drive after the new price", F.cost([Object.assign({}, drive, {start: day("2027-01-20T08:00:00")})], p).lei, 1.5 * 3.0 / 0.9 + 8.1 * 1.5)
+near("two drives, each with its own price", F.cost([drive, Object.assign({}, drive, {start: day("2027-01-20T08:00:00")})], p).lei, 1.35 * 3.0 / 0.88 + 1.5 * 3.0 / 0.9 + (7.9 + 8.1) * 1.5)
+// more in the battery than before: that is worth something to the next drives, so in a sum it counts; nobody reads "-1.53 lei"
+const gave = {start: drive.start, used: 1, back: 2, byengine: 0, litres: 0}
+near("more won back than used: less to buy later", F.cost([gave], p).lei, -1.35 / 0.88)
+ok("more won back than used costs nothing", F.costText(F.cost([gave], p)), "0.00 lei")
+near("a month with such a drive: the same from its drives and from its sums", F.costAt(F.sum([drive, gave]), F.monthPrice(p, "2026-12")), F.cost([drive, gave], p).lei)
+near("electric car, no litres", F.cost([{start: drive.start, used: 10, back: 1.2}], p).lei, 1.35 * 8.8 / 0.88)
+ok("no price: no cost", F.cost([drive], []), {})
+ok("prices of 0: no cost", F.cost([drive], F.prices("2026-12-23;0;0;12;lei\n")), {})
+const mixed = F.prices("2026-12-01;0.30;1.80;10;eur\n2026-12-23;1.35;7.90;12;lei\n")
+ok("two currencies are not added up", Object.keys(F.cost([drive, Object.assign({}, drive, {start: day("2026-12-05T08:00:00")})], mixed)), ["lei", "\u20ac"])
+ok("text of two currencies", F.costText({"\u20ac": 3.6, lei: 1234.5}), "3.60 \u20ac + 1235 lei")
+ok("text of one", F.costText({lei: 16.45}), "16.45 lei"); ok("text of none", F.costText({}), "")
+ok("a month with one price", F.monthPrice(p, "2026-12").kwh, 1.35); ok("a month in which it changed", F.monthPrice(p, "2027-01"), undefined); ok("a later month", F.monthPrice(p, "2027-02").kwh, 1.5)
+// a month as a sum gives the same as its drives one by one, as long as the price is the same
+const some = [3, 9, 17].map((n, i) => ({start: day(`2027-02-0${i + 1}T10:00:00`), used: n, back: n / 5, byengine: i / 10, litres: i, km: 10 * n, ekm: 8 * n, secs: 600}))
+near("a month from its sums", F.costAt(F.sum(some), F.monthPrice(p, "2027-02")), F.cost(some, p).lei)
+
+// ---- what drives this car: the same table as for the reader (reader_test.py, part kinds)
+const Car = load("Car.js")
+fs.readFileSync(path.join(__dirname, "powertrain.csv"), "utf8").split(/\r?\n/).filter(x => x && x[0] !== "#").forEach(x => {
+    const [car, powertrain, kind] = x.split(";"), conf = {}
+    if (car) conf.car = car
+    if (powertrain) conf.powertrain = powertrain
+    ok("powertrain " + x, Car.of(conf).kind, kind)
+})
+const has = conf => { const h = Car.of(conf); return Object.keys(h).filter(k => h[k] === true).join(" ") }
+ok("the 508", [has({car: "508"}), Car.of({car: "508"}).name, Car.of({car: "508"}).carline], ["known engine battery both massage", "508 Hybrid", 30])
+ok("the e-2008", [has({car: "e2008"}), Car.of({car: "e2008"}).name, Car.of({car: "e2008"}).carline], ["known battery climate", "e-2008", 25])
+ok("a petrol car", [has({powertrain: "petrol"}), Car.of({powertrain: "petrol"}).name], ["known engine stopStart", "Petrol"])
+ok("another hybrid: no massage, no pictures of this car", [has({powertrain: "hybrid"}), Car.of({powertrain: "hybrid"}).carline], ["known engine battery both", 0])
+ok("nobody knows: nothing at all, also not the 508's massage", [has({car: "508", powertrain: "electric"}), has({}), Car.NOTHING.name], ["", "", "Car not known"])
+// no page may decide it by itself again. (Mods.js and its list ask for the car's name because of the camera mod: equipment, not powertrain.)
+const own = fs.readdirSync(qml).filter(f => /\.(qml|js)$/.test(f) && !["Car.js", "Fields.js", "Mods.js", "ModsList.qml"].includes(f)).filter(f => /e2008|"508"|conf\.car\b|powertrain/.test(fs.readFileSync(path.join(qml, f), "utf8")))
+ok("only Car.js asks for the car", own, [])
+// an element's id hides a property or function of the same name in the same file, without any message
+const hidden = []
+fs.readdirSync(qml).filter(f => f.endsWith(".qml")).forEach(f => {
+    const text = fs.readFileSync(path.join(qml, f), "utf8").replace(/\/\/.*$/gm, ""), all = r => [...text.matchAll(r)].map(m => m[1])
+    const names = new Set(all(/\bproperty\s+\w+\s+(\w+)/g).concat(all(/\bfunction\s+(\w+)/g)))
+    all(/\bid:\s*(\w+)/g).forEach(id => { if (names.has(id)) hidden.push(f + ": " + id) })
+})
+// these three are always written with their owner in front (tab.words, split.part, list.line)
+ok("no id with the name of a property", hidden.filter(x => !["AdjustTab.qml: words", "DriveTab.qml: part", "ModsList.qml: line"].includes(x)), [])
+// a handler for "garage" runs before the values that depend on it are worked out
+// a missing bracket keeps a whole page from opening; node can't read QML, so the pairs are compared, each with its partner
+function brackets(text) {
+    const bare = text.replace(/(?<=[(,=:]\s*)\/(?![\/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^\/\\\n])+\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, m => m.replace(/[^\n]/g, " "))
+    const open = [], pair = {")": "(", "]": "[", "}": "{"}
+    let line = 1
+    for (const c of bare) {
+        if (c === "\n") line++
+        else if ("([{".includes(c)) open.push([c, line])
+        else if (pair[c]) { const [o, l] = open.pop() || ["nothing", line]; if (o !== pair[c]) return `line ${line}: ${c} closes ${o} of line ${l}` }
+    }
+    return open.length ? `line ${open[0][1]}: ${open[0][0]} is never closed` : ""
+}
+ok("every bracket has its partner", fs.readdirSync(qml).filter(f => /\.(qml|js)$/.test(f)).map(f => [f, brackets(fs.readFileSync(path.join(qml, f), "utf8"))]).filter(x => x[1]), [])
+ok("... and a missing one is noticed", brackets("Item {\n  x: f(a ? 1 : (2)\n}") !== "", true)
+ok("no page asks for the powertrain too early", fs.readdirSync(qml).filter(f => f.endsWith(".qml") && /onGarageChanged:[^\n]*\bhas\b/.test(fs.readFileSync(path.join(qml, f), "utf8"))), [])
+
+// ---- where the battery's energy goes (electric car): numbers worked out by hand
+const c = {full: 6, off: 12, base: 0.4, baseoff: 0.2, steps: 5}
+const parts = s => [s.all, s.motor, s.heat, s.other].map(x => x === undefined ? undefined : Math.round(x * 1000) / 1000)
+ok("split: driving", parts(F.splitNow({kw: 12, edge: 0, speed: 60, gauge: 50, climate: c})), [12, 8.6, 3, 0.4])
+ok("split: slowing down gives back", parts(F.splitNow({kw: -20, edge: 0, speed: 60, gauge: 50, climate: c})), [-20, -23.4, 3, 0.4])
+ok("split: standing, the motor takes nothing", parts(F.splitNow({kw: 3, edge: 0, speed: 0, gauge: 50, climate: c})), [3, 0, 3, 0.4])
+ok("split: at the end of the car's scale the motor is not known", parts(F.splitNow({kw: 50, edge: 1, speed: 90, gauge: 50, climate: c})), [50, undefined, 3, 0.4])
+ok("split: at the cable only heating and climate", parts(F.splitNow({kw: -7, edge: 0, speed: 0, charging: 1, gauge: 50, climate: c})), [-7, undefined, 3, undefined])
+ok("split: nothing learned yet", parts(F.splitNow({kw: 12, edge: 0, speed: 60, gauge: 50, climate: {steps: 2}})), [12, undefined, undefined, undefined])
+ok("split: the car sends no gauge", parts(F.splitNow({kw: 12, edge: 0, speed: 60, climate: c})), [12, undefined, undefined, undefined])
+ok("split: no values at all", parts(F.splitNow({})), [undefined, undefined, undefined, undefined])
+// a drive of half an hour: 5 kWh out, 1 back, on average 40 % of 6 kW = 1.2 kWh, 0.4 kW all the time = 0.2 kWh
+const trip = {used: 5, back: 1, km: 20, secs: 1900, ready: 1800, gauge: 20}, s = F.splitDrive(trip, c)
+ok("split of a drive", parts(s), [4, 2.6, 1.2, 0.2])
+ok("its parts make 100 %", ["motor", "heat", "other"].map(k => Math.round(F.part(s, k))), [65, 30, 5])
+ok("a drive nobody has the scale for", parts(F.splitDrive(trip, {steps: 1})), [4, undefined, undefined, undefined])
+ok("a drive before the gauge was kept", parts(F.splitDrive({used: 5, back: 1, secs: 1800}, c)), [4, undefined, undefined, undefined])
+ok("downhill: the motor gave more than it took, no parts in %", [parts(F.splitDrive({used: 2, back: 1.5, secs: 1800, gauge: 20}, c)), F.part(F.splitDrive({used: 2, back: 1.5, secs: 1800, gauge: 20}, c), "heat")], [[0.5, -0.9, 1.2, 0.2], undefined])
+ok("no drive", parts(F.splitDrive({}, c)), [undefined, undefined, undefined, undefined])
+ok("about", [F.about(1.26, 1, "kW"), F.about(undefined, 1, "kW")], ["\u2248 1.3 kW", "--"])
+// the reader's lines: with and without the two new fields at the end
+const line = "1766400000;1900;1800;20.00;5.000;1.000;0.000;0.000;0;0.00;0;0;80;72;4.0;48;-31;;0.0;0.000;0.000;;60;100,200;10,20;0,0;0,0"
+ok("a drive with the gauge", [F.drives(line + ";20.000;40,35\n", true)[0].gauge, F.drives(line + ";20.000;40,35\n", true)[0].cgauge], [20, [40, 35]])
+ok("without columns wanted, the sum is still there", [F.drives(line + ";20.000;40,35\n")[0].gauge, F.drives(line + ";20.000;40,35\n")[0].cgauge], [20, undefined])
+ok("an older drive has none", [F.drives(line + "\n", true)[0].gauge, F.drives(line + "\n", true)[0].cused], [undefined, [100, 200]])
+
+// ---- what the car never sent is not shown as 0 (review of 1.3)
+const bare = F.drives("# head\n1766400000;300;290;4.00;0.000;0.000;0.000;0.000;0;4.00;0;0;;;;;;;0.0;0.000;0.000;;60;0;0;0;0\n")[0]
+ok("only a speed: no energy, no battery %, no power", [bare.used, bare.back, bare.byengine, bare.soc0, bare.soc1, bare.max, bare.min], [undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+ok("only a speed: the engine never ran, so it drank nothing", bare.litres, 0)
+ok("the engine ran without a word about petrol", F.drives("1;900;900;9.00;1.000;0.100;0.000;0.000;400;5.00;1;0;80;78;;9;-3;;0.0;0;0;;60;0;0;0;0")[0].litres, undefined)
+ok("from the bars alone: known", F.drives("1;900;900;9.00;1.000;0.100;0.000;0.000;0;9.00;0;0;80;78;;;;;8.0;1.0;0.1;;60;0;0;0;0")[0].used, 1)
+ok("such a drive costs nothing that anybody knows", [F.cost([Object.assign({}, bare, {litres: undefined})], p), Object.keys(F.cost([drive], p))], [{}, ["lei"]])
+ok("a cost only when all of it is known", [{used: undefined, litres: 0}, {used: undefined, litres: 2, soc0: 80}, {used: 3, starts: 1}, {used: undefined, litres: 2}, {used: 3}].map(d => Object.keys(F.cost([Object.assign({start: 1}, d)], p)).length), [0, 0, 0, 1, 1])
+ok("sums of a month without energy", [F.unknown(F.sum([bare])).used, F.unknown(F.sum([bare])).km, F.unknown(F.sum([])).used], [undefined, 4, 0])
+ok("newest first, whatever the order in the file", F.drives(["5", "9", "7"].map(s => s + ";1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;").join("\n")).map(d => d.start), [9, 7, 5])
+// ---- a car that never sends its battery's power: the line the reader wrote for the first recorded drive of the 508 (24 December 2026)
+const real = "1798111162;654;566;4.83;1.123;0.385;0.000;0.343;226;2.64;6;1;13;6;7.5;;;55;4.8;1.123;0.385;1:91/1.0,7:32/0.2,9:484/3.6;60;;;;1,25,68,147,33,0,6,27,11,25,0;;;200;-50;2.52;0.25;51;" +
+    "25/8/130/2114,22/8/26/2709;5,47,34,41,16,10,19,24,5,9,3;2,7,10,17,6,19,6,20,9,0,0;102,407,527,702,376,574,701,933,416,88,7\n"
+const r = F.drives(real, true)[0]
+ok("the real drive: its energy comes from the car's bars", [r.from, r.used, r.back, r.byengine, r.max, r.min, r.gauge], ["bars", 1.123, 0.385, 0, undefined, undefined, undefined])
+ok("the real drive: needle and range won", [r.nmax, r.nmin, r.won, r.wonengine, r.gensecs], [200, -50, 2.52, 0.25, 51])
+ok("the real drive: the bars", [r.bars, r.full], [[[25, 8, 130, 2114], [22, 8, 26, 2709]], [0, 0]])
+ok("the real drive: no kW in its columns, but the needle", [r.cused, r.cback, r.cbyengine, r.cup.length, r.cdown.length, r.cm.length, r.cml.length, r.cgauge, r.column], [[], [], [], 11, 11, 11, 11, [], 60])
+ok("the real drive in a list without columns", [F.drives(real)[0].cup, F.drives(real)[0].won, F.drives(real)[0].full], [undefined, 2.52, [0, 0]])
+near("the real drive: what it costs", F.cost([r], p).lei, 1.35 * (1.123 - 0.385) / 0.88 + 7.9 * 0.343)
+ok("its bars in a chart", F.fives(r.bars, 1), {up: [25, 22], down: [8, 8], low: [130 / 250, 26 / 250], over: false, overDown: false})
+near("two of them put together count by the way driven", F.fives(r.bars, 2).up[0], (25 * 2114 + 22 * 2709) / (2114 + 2709))
+ok("a bar at the top is \"or more\"; one in which the car stood says nothing", F.fives([[50, 0, 250, 40], [50, 1, null, 900], [30, 20, 0, 0]], 1), {up: [0, 50, 0], down: [0, 1, 0], low: [0, 0, 0], over: true, overDown: false})
+ok("which sums are \"at least\"", [F.full([[50, 0, 250, 0], [50, 1, null, 79], [22, 20, null, 2500]]), F.full([]), F.full([[50, null, 0, 9]])], [[1, 1], [0, 0], [0, 0]])
+ok("the sign before a sum", [[{from: "bars", full: [1, 0]}, 0], [{from: "bars", full: [1, 0]}, 1], [{from: "power", full: [1, 1]}, 0], [{}, 0]].map(x => F.least(...x)), ["\u2265 ", "", "", ""])
+ok("one value at the end of its scale", [F.upTo({898: 50}, 898, 0, "kWh/100 km"), F.upTo({898: 22}, 898, 0, "kWh/100 km"), F.upTo({904: 500}, 904, 1, "kWh/100 km"), F.upTo({911: 19}, 911, 0, "x"), F.upTo({}, 898, 0, "x")],
+    ["\u2265 50 kWh/100 km", "22 kWh/100 km", "\u2265 50.0 kWh/100 km", "19 x", "--"])
+// the live bar's two scales
+const livebar = fs.readFileSync(path.join(qml, "LiveBar.qml"), "utf8")
+const place = (percent, x) => {
+    const at = livebar.indexOf("    function place("), code = livebar.slice(at, livebar.indexOf("\n    }", at) + 6), points = /points: (percent \? .*?\]\]) *\/\//.exec(livebar.replace(/: \[\[-50, 0\], \[0, 0.5\], \[50, 1\]\]/, m => m))[1]
+    const b = {width: 1200, percent}
+    b.points = vm.runInNewContext(points, b)
+    return vm.runInNewContext(code + "\nplace(" + x + ")", b)
+}
+ok("the bar in kW: 0 in the middle, both ends, nothing beyond", [-50, -25, 0, 25, 50, 70, -70].map(x => place(false, x)), [0, 300, 600, 900, 1200, 1200, 0])
+ok("the bar in %: charging a third, then up to 200", [-50, -25, 0, 50, 100, 150, 200, 250, -60].map(x => place(true, x)), [0, 200, 400, 600, 800, 1000, 1200, 1200, 0])
+const old = "# m\n2025-11;1;1;1;1;1;1;1;1\n2024-02;1;1;1;1;1;1;1;1\n"
+ok("months to look into: also far back, over New Year", F.lastMonths(old, new Date(2026, 0, 5)), ["2026-01", "2025-12", "2025-11", "2024-02"])
+ok("months to look into: nothing kept yet", F.lastMonths("", new Date(2026, 11, 24)), ["2026-12", "2026-11"])
+// the page "History" itself: its functions run here with a stand-in for the reader
+const history = fs.readFileSync(path.join(qml, "HistoryTab.qml"), "utf8")
+const body = name => { const at = history.indexOf("    function " + name + "("); return history.slice(at, history.indexOf("\n    }", at) + 6) }
+const box = {F, tab: {}, today: new Date(2026, 11, 24), year: 2026, month: 11, byYear: false, days: [], drives: [], shown: "", asked: [], reader: {read: (f, done) => { box.asked.push([f, done]) }}}
+Object.defineProperty(box, "newest", {get: () => box.byYear ? box.year >= 2026 : box.year * 12 + box.month >= 2026 * 12 + 11})
+vm.runInNewContext(body("load") + body("show") + body("go"), box)
+const file_of = i => box.asked[i][0].slice(-11, -4)
+box.load(); box.asked[0][1]("1766400000;1;1;5;2;1;0;0;0;5;0;0;80;78;;9;-3;;0.0;0;0;\n"); ok("History: a month", [file_of(0), F.sum(box.days).km], ["2026-12", 5])
+box.show(true); box.go(-1); box.show(false); ok("History: the year back, then its month: that month is read, nothing of the other one stays", [box.year, file_of(1), box.days.length], [2025, "2025-12", 0])
+box.asked[0][1]("x"); ok("History: a late answer about the other month is not taken", box.days.length, 0)
+box.tab = null; box.asked[1][1]("1734800000;1;1;5;2;1;0;0;0;5;0;0;80;78;;9;-3;;0.0;0;0;\n"); ok("History: an answer after the page was closed changes nothing", box.days.length, 0); box.tab = {}
+vm.runInNewContext(body("ofYear"), Object.assign(box, {has: {battery: true}, prices: p}))
+ok("History: a year with a month whose power nobody knows: that month has no cost", [box.ofYear(2027, {"2027-02": {km: 50, used: 0, back: 0, byengine: 0, litres: 2}}, {}), Object.keys(box.ofYear(2027, {"2027-02": {km: 50, used: 9, back: 0, byengine: 0, litres: 2}}, {}))], [{}, ["lei"]])
+box.go(1); box.go(1); box.show(true); box.go(1); box.show(false); ok("History: never a month that is still to come", [box.year, box.month], [2026, 11])
+
+// ---- the NAC knows no rule for summer time: its zone is a fixed number of hours, another one in summer. Each drive keeps the one it was driven in
+const shown = (text, zone) => ({start: Date.parse(text + "Z") / 1000 - 60 * zone, zone})       // a drive that began when the NAC's clock showed this
+const stored = d => [d.start, 600, 590, 5, 2, 1, 0, 0, 0, 5, 0, 0, 80, 78, "", 9, -3].concat(Array(21).fill(""), d.zone === undefined ? [] : d.zone).join(";") + "\n"
+const inHistory = (year, month, d) => {            // the day of the month's chart that has the drive
+    Object.assign(box, {year, month, byYear: false, shown: "", days: [], asked: []}); box.load(); box.asked[0][1](stored(d))
+    return box.days.map((x, i) => x.km ? i + 1 : 0).filter(x => x)
+}
+const evening = shown("2026-12-31T23:30:00", 120), night = shown("2027-06-01T00:30:00", 180), noon = shown("2026-12-24T13:29:00", 120)
+process.env.TZ = "Etc/GMT-3"                       // the NAC in summer: UTC + 3
+ok("winter drives, looked at in summer", [F.when(noon, new Date(2027, 6, 1)), F.when(evening, new Date(2027, 6, 1)), F.dayKey(evening), inHistory(2026, 11, evening)], ["24 Dec, 13:29", "31 Dec, 23:30", "2026-12-31", [31]])
+ok("the evening before, over the change to summer time", F.when(shown("2027-03-27T22:10:00", 120), new Date(2027, 2, 28, 9)), "Yesterday, 22:10")
+process.env.TZ = "Etc/GMT-2"                       // the NAC in winter: UTC + 2
+ok("a summer night, looked at in winter: June has no 31st", [F.when(night, new Date(2027, 11, 1)), F.dayKey(night), inHistory(2027, 5, night)], ["1 Jun, 0:30", "2027-06-01", [1]])
+ok("the same without the zone: not lost, only an hour early", [F.when({start: night.start}, new Date(2027, 11, 1)), inHistory(2027, 5, {start: night.start})], ["31 May, 23:30", [30]])
+ok("today", F.when(noon, new Date(2026, 11, 24, 18)), "Today, 13:29")
+ok("the zone comes out of the file, also zero and a half hour", [120, 0, -570, undefined].map(z => F.drives(stored({start: 1798111749, zone: z}))[0].zone), [120, 0, -570, undefined])
+process.env.TZ = "Europe/Bucharest"
+
+// ---- the mods
+const mod = (id, mark, live, more) => Object.assign({id, mark, live: live || mark, tripped: 0, version: ""}, more)
+const all = ["01 on", "02 none", "03 on", "04 none", "05 on", "06 on", "07 none", "08 none", "09 on", "10 none", "28 none"].map(x => mod(...x.split(" ")))
+ok("eleven mods have a name", Object.keys(M.INFO).length, 11)
+ok("counts", [M.installed(all), M.running(all)], [5, 5])
+ok("nothing to say about a mod that runs", M.note(all[0], "508", all), "")
+ok("not installed", M.note(all[1], "508", all), "Not installed. Needs the laptop")
+ok("the 508 has no camera mod", M.note(all[7], "508", all), "Not for this car"); ok("the e-2008 could", M.note(all[7], "e2008", all), "Not installed. Needs the laptop")
+ok("28 is the other way round: for the 508, not for the e-2008", [M.note(all[10], "508", all), M.note(all[10], "e2008", all), M.note(all[10], undefined, all)], ["Not installed. Needs the laptop", "Not for this car", "Not installed. Needs the laptop"])
+ok("not together", M.note(all[3], "508", all), "Not together with \u201cPhone map in the cluster\u201d")
+ok("switched off, still running", M.note(mod("05", "off", "on"), "508", all), "Off after the next restart of the NAC")
+ok("switched on, not running yet", M.note(mod("05", "on", "off"), "508", all), "On after the next restart of the NAC")
+ok("its own guard switched it off", M.note(mod("06", "on", "on", {tripped: 1}), "508", all), "It stepped aside by itself: something did not work")
+const off28 = mod("28", "on", "off", {tripped: 1, why: "2 crashes in one run"})
+ok("28 says why, and how it gets a new try", [M.note(off28, "508", all), M.warning(off28)], ["Switched itself off: 2 crashes in one run", "It switched itself off: 2 crashes in one run. Switched off and on again it gets a new try."])
+ok("the others as before", [M.warning(mod("09", "on", "on", {tripped: 1})), M.warning(mod("09", "on"))], ["It stepped aside by itself: something did not work. More about it on the laptop.", ""])
+ok("only with the laptop", ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "28"].filter(M.switchable), ["01", "03", "05", "06", "08", "09", "10", "28"])
+ok("the question", M.asked("mod 05 on\nconfig 06\n\n"), ["\u201cSmoother screen and touch\u201d is off.", "\u201cPhone map in the cluster\u201d has new settings."])
+ok("the question: rubbish", M.asked("mod 99 on\nhello\n"), [])
+
+ok("the recovery switched it off", M.note(mod("05", "off", "off", {by: "recovery"}), "508", all), "Switched off by the recovery, because the NAC did not start properly")
+
+// ---- what is told once
+ok("no news", [M.news(""), M.news("\n"), M.news("hello\ninterrupted 99\n"), M.news("unconfirmed\n")], [null, null, null, null])
+ok("a crash", M.news("crash InternetApplication\n"), {title: "Garage stepped aside", text: "\u201cApplications\u201d had crashed, and Garage took its pages away. They are back now.", mods: false})
+ok("a crash of another program", M.news("crash x\n").text.split(" had")[0], "A program of the NAC")
+ok("the recovery, only Garage", M.news("rescue 2026-12-24 18:05;2;0;\n"), {title: "Garage was switched off", text: "The NAC did not start properly 2 times in a row. Garage was switched off on 24 December.", mods: false})
+ok("the recovery, with mods", M.news("rescue 2027-01-03 07:05;3;0;01-aa-autostart,05-speed-touch\n"), {title: "Garage was switched off", text: "The NAC did not start properly 3 times in a row. Garage and 2 mods were switched off on 3 January. The mods stay off until you switch them on again.", mods: true})
+ok("the recovery, with the knob, no date yet", M.news("rescue 1970-01-01 00:00;0;5;05-speed-touch\n").text, "The NAC was torn off or restarted with the knob 5 times in a row. Garage and 1 mod were switched off. The mods stay off until you switch them on again.")
+ok("a mod that switched itself off", M.news("tripped 28\n"), {title: "A mod switched itself off", text: "\u201cFront and rear camera\u201d did not work as it should and has switched itself off. The car has its own again. \u201cMods\u201d tells more.", mods: true})
+ok("two of them", M.news("tripped 06 28\n"), {title: "Mods switched themselves off", text: "\u201cPhone map in the cluster\u201d, \u201cFront and rear camera\u201d did not work as they should and have switched themselves off. The car has its own again. \u201cMods\u201d tells more.", mods: true})
+ok("one that this Garage does not know", M.news("tripped 77\n"), null)
+ok("changes", M.news("interrupted 05\nunconfirmed 06 09\nlost 06\n"), {title: "A change was taken back", text: "The last change was interrupted. \u201cSmoother screen and touch\u201d: as before.\nNobody confirmed the last change. " +
+    "\u201cPhone map in the cluster\u201d, \u201cThemes\u201d: as before.\nThe older settings of \u201cPhone map in the cluster\u201d can't be used any more. \u201cStandard\u201d brings the mod's own values.", mods: false})
+
+// ---- adjusting, against the rules of helper.sh
+const set06 = {SRC_FULL: "0,80,800,396", FULL_HEIGHT: "354", TURNS: "17", density: "130", theme: "2", CARPLAY_CLUSTER_FPS: "15", inset_bottom: "8"}
+const allowed = r => { const [x, y, w, h] = r; return x % 8 === 0 && w % 8 === 0 && y % 2 === 0 && h % 2 === 0 && x >= 0 && x <= 400 && y >= 0 && y <= 280 && w >= 400 && w <= 800 && h >= 200 && h <= 480 && x + w <= 800 && y + h <= 480 }
+let v = M.values("06", set06)
+ok("06: what the page shows", [Object.keys(v).length, M.same(v, {inset_bottom: 8, y: 80, zoom: 100, density: 130, theme: 2, TURNS: 17, CARPLAY_CLUSTER_FPS: 15})], [7, true])
+ok("06: the car higher up in the cluster, only this word", M.changes("06", Object.assign({}, v, {inset_bottom: 72}), v, set06), "inset_bottom=72")
+ok("06: the standard height of the car: the 508's cluster, the e-2008's", [M.standard("06", set06).inset_bottom, M.standard("06", {FULL_HEIGHT: "480"}).inset_bottom], [60, 8])
+ok("06: the slider reaches the author's height, the 508's and the highest", [8, 60, 100].map(x => (x - M.ADJUST["06"][0].from) % M.ADJUST["06"][0].step), [0, 0, 0])
+ok("06: untouched is no change", M.changes("06", v, v, set06), "")
+ok("06: the standard is what it was", M.part(M.standard("06", set06), set06), [0, 80, 800, 396])
+ok("06: the e-2008's standard", M.part(M.standard("06", {FULL_HEIGHT: "480"}), {FULL_HEIGHT: "480"}), [0, 0, 800, 480])
+ok("06: only the part", M.changes("06", Object.assign({}, v, {y: 72}), v, set06), "SRC_FULL=0,72,800,396")
+ok("06: colours and turns", M.changes("06", Object.assign({}, v, {theme: 1, TURNS: 0}), v, set06), "theme=1 TURNS=0")
+for (const set of [set06, {FULL_HEIGHT: "480"}])
+    for (let zoom = 100; zoom <= 190; zoom += 5) for (let y = 0; y <= 280; y += 14) {
+        const r = M.part({y, zoom}, set), back = M.values("06", Object.assign({}, set, {SRC_FULL: r.join(",")}))
+        checks++
+        if (!allowed(r) || Math.abs(back.zoom - zoom) > 5 || Math.abs(r[3] / r[2] * 800 - (set === set06 ? 396 : 480)) > 3) { bad++; console.log(`FAIL  06: zoom ${zoom}, y ${y}: ${r} ${JSON.stringify(back)}`) }
+    }
+ok("05: three switches", M.changes("05", {FULL_FRAME_RATE: 1, FAST_TOUCH: 0, AA_60FPS: 1}, {FULL_FRAME_RATE: 1, FAST_TOUCH: 1, AA_60FPS: 1}, {}), "FAST_TOUCH=0")
+ok("08: a value nobody set stays unknown", M.values("08", {rcas: "0", zoom: "125"}), {zoom: 125, rcas: 0})
+ok("08: and is not written", M.changes("08", {zoom: 130, rcas: 0}, {zoom: 125, rcas: 0}, {}), "zoom=130")
+// 28: the file as the mod ships it (vp2-camera/28_VP2_Camera/payload/config, or tools/nac-mods/own later)
+const set28 = {fullscreen: "2", rcas: "70", contrast: "90", vibrance: "85", black: "12", denoise: "0", double_click_camera: "1"}, v28 = M.values("28", set28)
+ok("28: seven rows, more the helper does not take at once", [M.offered("28", set28).length, Object.keys(v28).length], [7, 7])
+ok("28: the standard is what the mod ships, and untouched is no change", [M.same(M.standard("28", set28), v28), M.same(v28, M.standard("28", set28)), M.changes("28", v28, v28, set28)], [true, true, ""])
+ok("28: every shipped value can be reached with its slider", M.ADJUST["28"].filter(p => p.names ? p.values.indexOf(v28[p.key]) < 0 : (v28[p.key] - p.from) % p.step !== 0 || v28[p.key] < p.from || v28[p.key] > p.to).map(p => p.key), [])
+ok("28: only what is different", M.changes("28", Object.assign({}, v28, {black: 6, fullscreen: 0}), v28, set28), "fullscreen=0 black=6")
+ok("28: the rest only to be read", M.others({id: "28", set: set28, rest: {shader: "sharp", trace: "0"}}), [["shader", "sharp"], ["trace", "0"]])
+// ---- mod 06 since release 2.0: another way to lay out the map. The numbers are those of the author's bases/base-visteon-2008.config and base-cirocco-508.config
+const two = {CROP_FULL: "80,96,640,384", CROP_FULL_ROUTE: "80,62,640,384", SIZE_FULL: "800,480", TURNS: "17", density: "120", theme: "2", CARPLAY_CLUSTER_FPS: "15", inset_bottom: "52", CARPLAY_TURNS: "1"}
+const two508 = Object.assign({}, two, {CROP_FULL: "0,160,800,314", CROP_FULL_ROUTE: "0,148,800,314", SIZE_FULL: "800,314", inset_bottom: "12"})
+const cutOk = w => { const [x, y, a, h, y2] = w.replace("CUT=", "").split(",").map(Number); return [x, y, a, h, y2].every(n => n >= 0) && x % 8 === 0 && a % 8 === 0 && y % 2 === 0 && h % 2 === 0 && y2 % 2 === 0 && x <= 400 && y <= 280 && y2 <= 280 && a >= 400 && a <= 800 && h >= 150 && h <= 480 && x + a <= 800 && y + h <= 480 && y2 + h <= 480 }
+for (const [name, set] of [["e-2008", two], ["508", two508]]) {
+    const now = M.values("06", set), std = M.standard("06", set)
+    ok("06 v18, " + name + ": the standard is the author's base, and untouched is no change", [M.same(std, now), M.same(now, std), M.changes("06", now, now, set)], [true, true, ""])
+    ok("06 v18, " + name + ": the part as the author has it, all rows", [M.part(now, set).join(","), M.offered("06", set).length], [set.CROP_FULL, 8])
+    const away = Object.assign({}, now, {zoom: 100, y: 0})
+    ok("06 v18, " + name + ": from anywhere back to the author's two parts", M.changes("06", std, away, set), "CUT=" + set.CROP_FULL + "," + set.CROP_FULL_ROUTE.split(",")[1])
+    for (let zoom = 100; zoom <= 190; zoom += 5) for (let y = 0; y <= 280; y += 14) {
+        const w = M.changes("06", Object.assign({}, now, {y, zoom}), Object.assign({}, now, {y: -1}), set), r = w.replace("CUT=", "").split(","), back = M.values("06", Object.assign({}, set, {CROP_FULL: r.slice(0, 4).join(",")}))
+        checks++
+        if (!cutOk(w) || Math.abs(back.zoom - zoom) > 5) { bad++; console.log(`FAIL  06 v18 ${name}: zoom ${zoom}, y ${y}: ${w}`) }
+    }
+    const all = M.changes("06", Object.assign({}, now, {inset_bottom: 100, y: 200, zoom: 190, density: 200, theme: 1, TURNS: 15, CARPLAY_CLUSTER_FPS: 30, CARPLAY_TURNS: 0}), now, set)
+    ok("06 v18, " + name + ": everything at once: seven words, and the request is short enough", [all.split(" ").length, ("1798000000000 adjust 06 " + all + " end").length < 300], [7, true])
+}
+ok("06 v18: sizes not known: the shape of the part tells the cluster", [M.shape(Object.assign({}, two, {SIZE_FULL: "auto"})), M.shape(Object.assign({}, two508, {SIZE_FULL: undefined}))], [480, 314])
+const other06 = {CROP_FULL: "0,80,800,396", SIZE_FULL: "800,354", inset_bottom: "8", density: "130"}
+ok("06 v18, a cluster of another car: no rows for the part, no invented standard", [M.offered("06", other06).filter(p => p.key === "y" || p.key === "zoom").length, M.standard("06", other06).inset_bottom], [0, undefined])
+ok("06 v18, the common settings (no numbers): the same", M.offered("06", {SIZE_FULL: "800,480", density: "130"}).filter(p => p.key === "y" || p.key === "zoom").length, 0)
+ok("06 v18: the parts are not listed as laptop only", M.others({id: "06", set: two}).map(x => x[0]), ["SIZE_FULL"])
+// ---- newer versions of the mods, and what is newer than Garage
+const new06 = Object.assign({CARPLAY_TURNS: "1", CLUSTER_PICTURE: "1"}, set06), set10 = {CARPLAY_TEXT: "1", CARPLAY_COVER: "1", COVER_FRESH: "0", AA_TRACK_TEXT: "1"}
+ok("06: the turns of CarPlay only when the mod has them", [M.offered("06", set06).length, M.offered("06", new06).length], [7, 8])
+ok("06: untouched and standard, new version", [M.changes("06", M.values("06", new06), M.values("06", new06), new06), M.same(M.standard("06", new06), Object.assign(M.values("06", new06), {inset_bottom: 60})), M.standard("06", new06).CARPLAY_TURNS], ["", true, 1])
+ok("06: the turns of CarPlay off", M.changes("06", Object.assign({}, M.values("06", new06), {CARPLAY_TURNS: 0}), M.values("06", new06), new06), "CARPLAY_TURNS=0")
+ok("05: the old version has three, the new one four", [M.offered("05", {FULL_FRAME_RATE: "1"}).length, M.offered("05", {FULL_FRAME_RATE: "1", CARPLAY_MAP_DRAG: "0"}).length], [3, 4])
+ok("05: standard of the old version does not ask for what it has not", Object.keys(M.standard("05", {FULL_FRAME_RATE: "1"})), ["FULL_FRAME_RATE", "FAST_TOUCH", "AA_60FPS"])
+ok("10: four switches", [M.changes("10", M.standard("10", set10), M.values("10", set10), set10), M.others({id: "10", set: set10})], ["COVER_FRESH=1", []])
+ok("06: the other settings, to be read", M.others({id: "06", set: new06, rest: {CARPLAY_TURNS_DELAY_MS: "8000"}}), [["CLUSTER_PICTURE", "1"], ["FULL_HEIGHT", "354"], ["CARPLAY_TURNS_DELAY_MS", "8000"]])
+const eleven = mod("11", "on", "on", {name: "11-lane-colours", rest: {LANES: "3"}})
+ok("an unknown mod: name, note, no switch", [M.name("11", eleven), M.note(eleven, "508", all), M.switchable("11")], ["Mod 11 lane colours", "Newer than this Garage. Changed with the laptop", false])
+ok("an unknown mod: text and settings", [M.text(eleven).slice(0, 17), M.others(eleven), M.offered("11", undefined), M.values("11", {}), M.standard("11", {})], ["This mod is newer", [["LANES", "3"]], [], {}, {}])
+ok("an unknown mod that stepped aside says so", M.note(Object.assign({}, eleven, {tripped: 1}), "508", all), "It stepped aside by itself: something did not work")
+ok("same", [M.same({a: 1}, {a: 1, b: 2}), M.same({a: 1}, {a: 2})], [true, false])
+for (const id in M.ADJUST) for (const q of M.ADJUST[id]) { checks++; if (!(q.names ? q.names.length === q.values.length : q.to > q.from && q.step > 0)) { bad++; console.log("FAIL ", id, q.key) } }
+ok("28: all seven at once fit into one request", ("1798019371879 adjust 28 " + M.changes("28", {fullscreen: 0, rcas: 100, contrast: 100, vibrance: 100, black: 30, denoise: 100, double_click_camera: 0}, v28, set28) + " end").length <= 200, true)
+// what is asked never gets longer than the helper takes (200 characters)
+const long = "1798019371879 adjust 06 " + M.changes("06", {inset_bottom: 100, y: 280, zoom: 195, density: 195, theme: 0, TURNS: 15, CARPLAY_CLUSTER_FPS: 30, CARPLAY_TURNS: 0}, M.values("06", new06), new06) + " end"
+ok("the longest wish fits", long.length <= 200 && /^[A-Za-z0-9 .,=_-]+$/.test(long), true)
+
+{   // under the sliders an answer has two lines of about 67 characters (counted on the wide pictures of 26 December 2026)
+    const text = fs.readFileSync(path.join(qml, "..", "run", "helper.sh"), "utf8"), when = [...text.match(/^when\(\).*$/m)[0].matchAll(/echo "([^"]*)"/g)].map(m => m[1])
+    const said = [...text.matchAll(/(?:refuse|answer [01]|UNUSABLE=|UNREADABLE=) ?"([^"$]*)"/g)].map(m => m[1]).concat(when, when.map(w => "The settings from before are back. " + w))
+    ok("every answer of the helper has room under the sliders", [when.length, said.length > 50, said.filter(s => s.length > 125)], [3, true, []])
+}
+ok("and has no more words than the helper takes", [long.split("=").length - 1 <= 7, /\$# -le 7 \]/.test(fs.readFileSync(path.join(qml, "..", "run", "helper.sh"), "utf8"))], [true, true])
+
+// ---- the motor on the page "My car" and on "Now": the same moment must say the same on both
+const property = (file, name) => {               // the formula behind a property of a page, without its remarks
+    const lines = fs.readFileSync(path.join(qml, file), "utf8").split("\n"), i = lines.findIndex(l => new RegExp(`^    readonly property \\w+ ${name}: `).test(l))
+    const out = [lines[i].replace(/^.*?: /, "")]
+    for (let k = i + 1; /^ {8,}\S/.test(lines[k]); k++) out.push(lines[k])
+    return out.join("\n").replace(/ +\/\/ .*$/gm, "")
+}
+const moment = (car, live) => {
+    const kind = Car.of({car}), box = {live, F, has: kind, hybrid: kind.both, known: true, kw: live.kw !== undefined, flow: live.flow || 0, moves: live.speed > 0}
+    for (const [file, name] of [["Overview.qml", "motor"], ["Overview.qml", "motorText"], ["NowTab.qml", "slowing"], ["NowTab.qml", "pulls"], ["NowTab.qml", "flowText"]]) box[name] = vm.runInNewContext(property(file, name), box)
+    return [box.motor, box.motorText, box.flowText]
+}
+ok("e-2008 without kW: pulls", moment("e2008", {needle: 59, flow: 0, speed: 63}), [1, "Driving", "Using"])
+ok("e-2008 without kW: slows down", moment("e2008", {needle: -50, flow: 2, speed: 40, rate: 146}), [2, "Winning back", "Winning back"])
+ok("e-2008 without kW: rolls, stands", [moment("e2008", {needle: 0, flow: 0, speed: 30}), moment("e2008", {needle: 0, flow: 0, speed: 0})], [[0, "At rest", "Rolling"], [0, "At rest", "Standing"]])
+ok("e-2008 with kW: as before", [moment("e2008", {kw: 5, flow: 1, needle: 1, speed: 60}), moment("e2008", {kw: -20, flow: 2, needle: -30, speed: 60}), moment("e2008", {kw: 1, flow: 1, needle: 0, speed: 0})], [[1, "Driving", "Using"], [2, "Winning back", "Winning back"], [0, "At rest", "Using"]])
+ok("no value at all: no word about the motor", [moment("e2008", {speed: 0})[1], moment("508", {speed: 0})[1]], ["--", "--"])
+ok("508: electric, slowing down, both, rolling", [moment("508", {motor: 1, needle: 57, flow: 1, speed: 50}), moment("508", {motor: 2, needle: -44, flow: 2, speed: 50, rate: 86}), moment("508", {motor: 1, engine: 1, needle: 79, flow: 1, speed: 70}), moment("508", {motor: 0, needle: 0, flow: 0, speed: 20})],
+    [[1, "Driving", "Electric"], [2, "Slowing the car", "Winning back"], [1, "Driving", "Engine and motor"], [0, "Off", "Rolling"]])
+ok("508: the engine charges, and the engine slows down with the motor", [moment("508", {motor: 3, engine: 1, needle: 4, flow: 3, speed: 10}), moment("508", {motor: 3, engine: 1, needle: -20, flow: 2, speed: 40, rate: 30})], [[3, "Charging", "Engine is charging"], [3, "Slowing the car", "Winning back"]])
+
+// ---- kW from the needle, by hand: 508, Electric 32 kW at 100 %, 77 at 200; Hybrid 81 at 125; a km of range won is 0.18 kWh
+{
+    const scale = Car.of({car: "508"}).scale, kw = (more, s) => F.driving(Object.assign({engine: 0, mode: 7, needle: 0, rate: 0}, more), s === undefined ? scale : s)
+    near("Electric, needle 28 %", kw({needle: 28}), 8.96); near("Electric, 100 %", kw({needle: 100}), 32); near("Electric, 150 %", kw({needle: 150}), 54.5); near("Electric, the end of the scale", kw({needle: 200}), 77)
+    near("Hybrid, needle 28 %", kw({mode: 9, needle: 28}), 18.144); near("Hybrid, 125 %", kw({mode: 9, needle: 125}), 81); near("Hybrid: the motor has no more than that", kw({mode: 9, needle: 200}), 81)
+    near("nothing", kw({}), 0); near("winning back: 60 km of range an hour", kw({needle: -31, rate: 60}), -10.8); near("and in Hybrid the same", kw({mode: 9, needle: -31, rate: 60}), -10.8)
+    near("the needle is at its end, the car counts on", kw({needle: -50, rate: 152}), -27.36); ok("slowing down without winning: 0, without a minus", F.fixed(kw({needle: -4, rate: 0})), "0")
+    ok("not known: engine on, engine not known, Sport, no mode yet, no needle, no word about the range", [{engine: 1}, {engine: undefined}, {mode: 1}, {mode: undefined}, {needle: undefined}, {needle: -9, rate: undefined}].map(x => kw(x)), [null, null, null, null, null, null])
+    ok("not for a car without this scale", [kw({needle: 28}, null), Car.of({car: "e2008"}).scale, Car.of({powertrain: "hybrid"}).scale, Car.of({car: "508", powertrain: "petrol"}).scale], [null, null, null, null])
+    ok("the scale only goes up, in every mode, from 0 to 200", Object.keys(scale.modes).map(m => { const p = scale.modes[m]; return p[0][0] === 0 && p[p.length - 1][0] === 200 && p.every((q, i) => !i || q[0] > p[i - 1][0] && q[1] >= p[i - 1][1]) }), [true, true])
+    // what the page writes at such a moment
+    const text = fs.readFileSync(path.join(qml, "NowTab.qml"), "utf8"), pick = (from, to) => { const a = text.indexOf(from); return text.slice(a + from.length, text.indexOf(to, a)) }
+    const show = live => { const tab = {live, known: true, has: Car.of({car: "508"}), kw: false, about: F.driving(live, scale)}; return ["        value: !tab", "        unit: tab", "        text: !tab.known ? \"\" : tab.about", "        text: tab.about"].map(s =>
+        vm.runInNewContext(s.trim().replace(/^\w+: /, "") + pick(s, s.includes("text: tab") ? "\n    }" : "\n"), {tab, F})) }
+    ok("driving electrically", show({engine: 0, mode: 7, needle: 28, speed: 50}), ["\u2248 9", "kW", "motor, without heating", "needle 28 % \u00b7 engine off"])
+    ok("winning back", show({engine: 0, mode: 9, needle: -43, rate: 62, speed: 50}), ["\u2248 \u221211", "kW", "motor, without heating", "needle \u221243 % \u00b7 engine off"])
+    ok("engine on: % as before", show({engine: 1, mode: 9, needle: 66, speed: 50, l100: 9}), ["66", "%", "of the drive power", "petrol 9.0 l/100 km"])
+    ok("Sport, engine off: % as before", show({engine: 0, mode: 1, needle: 12, speed: 50}), ["12", "%", "of the drive power", "petrol engine off"])
+}
+
+// ---- the list "Last drives": "\u2265" where a bar of the drive was at the top of the car's scale, as on the page of that drive
+const cells = (car, d) => {
+    const text = fs.readFileSync(path.join(qml, "LastTab.qml"), "utf8"), from = text.indexOf("    function cells(d) {")
+    return vm.runInNewContext(text.slice(from, text.indexOf("\n    }\n", from) + 6) + "\ncells(d)", {F, d, has: Car.of({car}), now: new Date()}).slice(1)
+}
+const kept = {start: day("2026-12-24T13:34:00"), km: 12, barkm: 10, ekm: 6.6, used: 3.2, back: 0.8, byengine: 0, litres: 0.4, share: 80, moving: 900, from: "bars"}
+ok("508: bars within the scale", cells("508", Object.assign({full: [0, 0]}, kept)), ["12.0", "0.8", "2.4", "0.4", "55 %"])
+ok("508: used at the top", cells("508", Object.assign({full: [1, 0]}, kept)), ["12.0", "0.8", "\u2265 2.4", "0.4", "55 %"])
+ok("e-2008: both at the top, and kW", [cells("e2008", Object.assign({full: [2, 1]}, kept)), cells("e2008", Object.assign({}, kept, {from: "power", full: [0, 0]}))], [["12.0", "\u2265 0.8", "\u2265 2.4", "\u2265 24.0"], ["12.0", "0.8", "2.4", "20.0"]])
+ok("508: a drive too short for a bar", cells("508", {start: kept.start, km: 0.8, ekm: 0.8, litres: 0, share: 100, bars: [], full: [0, 0]}), ["0.8", "--", "--", "0.0", "100 %"])
+
+// ---- second review (25 December 2026): the same drive shows the same numbers on every page, and nothing is said for more than it is
+// one line of a QML file, "property ... name: expression", run here with stand-ins for what it uses
+const rowOf = (file, start, box) => {
+    const at = file.indexOf(start); if (at < 0) return "not found: " + start
+    return vm.runInNewContext("(" + file.slice(at + start.length, file.indexOf("\n", at)).replace(/\s+\/\/ .*$/, "") + ")", box)
+}
+const page = name => fs.readFileSync(path.join(qml, name + ".qml"), "utf8")
+const colours = {ambiance: {color_charge: "won", color_power: "used", color_orange: "petrol"}}
+const thisDrive = (car, d) => {                   // what "This drive" says of it: beside the blue square, and in the row "Electric"
+    const t = page("DriveTab"), tab = {d, hybrid: car === "508", known: true, counted: d.used !== undefined, net: rowOf(t, "readonly property real net: ", {F, d})}
+    const at = t.indexOf("text: tab.hybrid ? \"Battery: \""), row = t.indexOf("[\"Electric\", ")
+    return [vm.runInNewContext("(" + t.slice(at + 6, t.indexOf(" }\n", at)) + ")", {F, tab}), vm.runInNewContext(t.slice(row, t.indexOf("],\n", row) + 1), {F, tab})[1]]
+}
+const totals = (car, list, cost) => {             // the row of sums in "History", and what stands behind "kWh per day"
+    const t = page("HistoryTab"), at = t.indexOf("property var items: ") + 20, has = Car.of({car}), total = F.unknown(F.sum(list))
+    const items = vm.runInNewContext("(" + t.slice(at, t.indexOf("\n            }))", at) + 16) + ")", {F, Style: colours, tab: {has, hybrid: has.both, total, cost: cost || {}}})
+    return [items.map(x => x[0] + " " + x[1]), rowOf(t, "readonly property string part: ", {F, has, total})]
+}
+// an electric car without kW: 9.8 km, its bars reach to 4.98 km and say 20 used, 5 won back
+const half = {start: day("2026-12-25T10:00:00"), km: 9.8, ekm: 9.8, barkm: 4.98, used: 0.996, back: 0.249, byengine: 0, from: "bars", full: [0, 0], moving: 900}
+near("kWh/100 km only for the way the bars are for", F.per100(half), 15)
+ok("the same on This drive, in the list and in History", [thisDrive("e2008", half)[0], cells("e2008", half)[3], totals("e2008", [half])[0][3]], ["15.0 kWh/100 km", "15.0", "15.0 kWh/100 km"])
+ok("a drive without any bar adds its km to the distance only", totals("e2008", [half, {km: 3.2, ekm: 3.2, litres: 0}]), [["0.2 kWh", "1 kWh", "13 km", "15.0 kWh/100 km"], ", for 5 of 13 km"])
+ok("with kW the whole way counts", [F.per100(Object.assign({}, half, {from: "power"})).toFixed(3), totals("e2008", [Object.assign({}, half, {from: "power"})])[1]], [(74.7 / 9.8).toFixed(3), ""])
+ok("no energy, no average", [F.per100({km: 5, from: undefined}), F.per100(Object.assign({}, half, {barkm: 0.6})), cells("e2008", {start: 1, km: 5, bars: [], full: [0, 0]})[3], totals("e2008", [{km: 5}])[0]],
+    [undefined, undefined, "--", ["-- kWh", "-- kWh", "5 km", "-- kWh/100 km"]])
+// the car's own page can be set to one bar in 10, 30 or 60 minutes
+const long30 = [[20, 5, 0, 20000, 30], [30, 4, 0, 30000, 30]]
+const axis = (bars) => {                          // the time axis of the chart: its length in minutes, room for so many bars
+    const t = page("DriveChart"), box = {F, five: true, bars, drive: {}}
+    box.column = rowOf(t, "readonly property real column: ", box)
+    const at = t.indexOf("readonly property int minutes: {") + 31
+    box.minutes = vm.runInNewContext("(function() " + t.slice(at, t.indexOf("\n    }\n", at) + 6) + ")()", box)
+    box.merge = rowOf(t, "readonly property int merge: ", box)
+    return [box.minutes, box.minutes * 60 / (box.column * box.merge), F.fives(bars, box.merge).up.length]
+}
+ok("two bars of 30 minutes fill an hour", axis(long30), [60, 2, 2])
+ok("two of 5 minutes, as before", axis([[25, 8, 130, 2114, 5], [22, 8, 26, 2709, 5]]), [30, 6, 2])
+ok("a line of Garage 1.5, without the minutes", axis([[25, 8, 130, 2114], [22, 8, 26, 2709]]), [30, 6, 2])
+ok("three hours in bars of an hour; nothing yet", [axis([[20, 5, 0, 9000, 60], [20, 5, 0, 9000, 60], [20, 5, 0, 9000, 60]]), axis([])], [[180, 3, 3], [30, 6, 0]])
+ok("the length changed on the way: a long one is drawn as wide as it lasted", [axis([[20, 5, 0, 5000, 5], [30, 4, 0, 30000, 30]]), F.fives([[20, 5, 0, 5000, 5], [30, 4, 0, 30000, 30]], 1).up], [[60, 12, 7], [20, 30, 30, 30, 30, 30, 30]])
+ok("ten hours of 5-minute bars: at most 120 of them", axis(Array(120).fill([20, 5, 0, 5000, 5]).concat([[20, 5, 0, 5000, 5]])), [720, 72, 61])
+ok("no page says \"5 minutes\" by itself", fs.readdirSync(qml).filter(x => /\.qml$/.test(x)).filter(x => /"[^"\n]*\b5[- ]min[^"\n]*"/.test(page(x.slice(0, -4)).replace(/\/\/.*$/gm, ""))), [])
+{
+    const t = page("DriveTab"), box = {live: {barmin: 30}, known: true, counted: false, past: null, d: {won: 1, secs: 1500}}
+    box.every = rowOf(t, "readonly property int every: ", box)
+    ok("This drive waits as long as one bar lasts", [box.every, rowOf(t, "readonly property bool waits: ", box), rowOf(t, "readonly property bool waits: ", Object.assign({}, box, {every: 5})), rowOf(t, "readonly property int every: ", {live: {}})], [30, true, false, 5])
+}
+// "\u2265" also in sums, and for what was won back
+const top = Object.assign({}, half, {full: [1, 0]}), low = Object.assign({}, half, {full: [0, 2]})
+ok("History: at least, if one bar was at its top", [totals("e2008", [half, top])[0], totals("e2008", [half, low])[0]],
+    [["0.5 kWh", "\u2265 1 kWh", "20 km", "\u2265 15.0 kWh/100 km"], ["\u2265 0.5 kWh", "1 kWh", "20 km", "15.0 kWh/100 km"]])
+ok("kW are never \"at least\"", totals("e2008", [Object.assign({}, top, {from: "power"})])[0][1], "1 kWh")
+const kept12 = "2026-12;4;40.0;6.000;1.500;0.000;2.100;22.0;4000;31.50;1;0\n"
+ok("a month from its file: the way its kWh are for, and what was at the top", [F.months(kept12)["2026-12"].covered, F.months(kept12)["2026-12"].full, F.months("2026-12;4;40;6;1;0;2;22;4000\n")["2026-12"].covered], [31.5, [1, 0], 40])
+ok("a year from its months", totals("508", [F.months(kept12)["2026-12"], F.sum([]), F.sum([])]), [["1.5 kWh", "\u2265 5 kWh", "2.1 l", "40 km", "55 % \u00b7 22 km"], ", for 32 of 40 km"])
+ok("empty months are no drives", F.sum([F.months(kept12)["2026-12"], F.sum([]), F.sum([])]).drives, 4)
+ok("a chart in which won back was at its top", [F.fives([[30, 20, 0, 900, 5]], 1).overDown, F.fives([[30, 20, 0, 40, 5]], 1).overDown, F.fives([[50, 3, 0, 900, 5]], 1).overDown], [true, false, false])
+// a hybrid whose engine put more into the battery than the motor took; and the car's own share, which began anew when the ignition was off for a minute
+const filled = Object.assign({}, kept, {used: 1.0, back: 1.5, full: [0, 0]})
+ok("the battery gained: the same number on three pages", [thisDrive("508", filled)[0], cells("508", filled)[2], totals("508", [filled])[0][1]], ["Battery: \u22120.5 kWh", "\u22120.5", "\u22121 kWh"])
+ok("electric: the same share on three pages", [thisDrive("508", kept)[1], cells("508", kept)[4], totals("508", [kept])[0][4]], ["55 % \u00b7 6.6 km", "55 %", "55 % \u00b7 7 km"])
+ok("no page takes the car's own share for the drive", fs.readdirSync(qml).filter(x => /\.qml$/.test(x) && /\.share\b/.test(page(x.slice(0, -4)))), [])
+ok("a cost below 0 is shown as 0, in both currencies", totals("508", [filled], {lei: -2, "\u20ac": -0.4})[0][5], "0.00 lei + 0 \u20ac")
+
+// ---- seen on the pictures of 25 December 2026: the font of the big numbers has no "\u2265" and no "\u2248", and a long value was cut off in its row
+const big = value => {                            // [the sign, what is left for the number, room before the number]
+    const t = page("Big"), box = {value, size: 100, signLabel: {width: 40}}; box.big = box
+    box.sign = rowOf(t, "readonly property string sign: ", box)
+    return [box.sign, rowOf(t.slice(t.indexOf("id: number")), "text: ", box), rowOf(t, "readonly property real before: ", box)]
+}
+ok("a big number with a sign in front", ["\u2265 0.4", "\u2248 \u221212", "12 860", "\u221250", "--", "> 100", ""].map(big),
+    [["\u2265", "0.4", 52], ["\u2248", "\u221212", 52], ["", "12 860", 0], ["", "\u221250", 0], ["", "--", 0], ["", "> 100", 0], ["", "", 0]])
+ok("a value too long for its row gets smaller", /fontSizeMode: Text\.HorizontalFit; minimumPixelSize: /.test(page("Rows").slice(page("Rows").indexOf("left: name.right"))), true)
+
+// ---- the list is read month by month. Whoever leaves the tab meanwhile: the answer that is still to come finds nothing of the tab any more
+const months = closed => {
+    const text = fs.readFileSync(path.join(qml, "LastTab.qml"), "utf8"), from = text.indexOf("    function more(keys) {"), asked = []
+    const tab = {F: {drives: t => [t]}, tab: {}, drives: [], looked: false, reader: {read: (p, done) => asked.push([p.slice(-11, -4), done])}}
+    try {
+        vm.runInNewContext(text.slice(from, text.indexOf("\n    }\n", from) + 6) + "\nmore(['2026-12', '2026-11'])", tab)
+        for (let n = 0; n < asked.length; n++) { if (n === closed) tab.tab = tab.drives = tab.looked = tab.reader = null; asked[n][1](asked[n][0]) }
+    } catch (e) { return String(e) }
+    return [asked.length, tab.drives, tab.looked]
+}
+ok("the list: both months", months(-1), [2, ["2026-12", "2026-11"], true])
+ok("the list: the tab is closed while the first month is being read", months(0), [1, null, null])
+
+for (const name of fs.readdirSync(qml).filter(x => /\.qml$/.test(x) && x !== "Home.qml" && x !== "Reader.qml"))
+    for (const m of fs.readFileSync(path.join(qml, name), "utf8").matchAll(/reader\.(?:read|json)\([^\n]*?function\(\w+\) \{([^\n]*)\n([^\n]*)/g))
+        ok(`${name}: an answer that comes too late (${m[0].slice(0, 60)})`, /if \((!?tab\b|x && page\b)/.test(m[1] + m[2]), true)
+
+// ---- what the 508 says about its drive mode and its tyres (four recordings, 24 and 26 December 2026): signal 481 always says Hybrid, and nothing ever comes about the tyres
+{
+    const source = file => fs.readFileSync(path.join(qml, file), "utf8"), has = Car.of({car: "508"})
+    const mode = car => vm.runInNewContext("(" + /function mode\(\) \{.*?\}/.exec(source("MyCar.qml"))[0] + ")()", {car, F, has})
+    ok("the drive mode is the one that was chosen", [mode({481: 2, 838: 7}), mode({481: 2, 838: 9}), mode({481: 2, 838: 1}), mode({481: 2}), mode({})], ["Electric", "Hybrid", "Sport", "--", "--"])
+    const tyres = car => vm.runInNewContext(property("Health.qml", "tyres"), {car}), text = source("Health.qml"), a = text.indexOf("rows: (page.tyres"), rows = text.slice(a + 6, text.indexOf("])\n", a) + 2)
+    const alerts = car => Array.from(vm.runInNewContext(rows, {F, page: {car, has, tyres: tyres(car)}}), r => Array.from(r).slice(0, 2).join(" = ") + (r[3] ? " !" : ""))
+    ok("no word about the tyres: one line says so", alerts({447: 0, 461: 0}), ["Tyres = no message from the car", "Low range or fuel warning = no", "12 V battery fault = no"])
+    ok("as soon as something comes, all of it is there", alerts({447: 0, 660: 16, 661: 2, 662: 16, 663: 16, 664: 7}), ["Front tyres, left and right = OK \u00b7 low !", "Rear tyres, left and right = OK \u00b7 OK", "Tyre monitoring = active", "Low range or fuel warning = no", "12 V battery fault = --"])
+    ok("and the car picture has no empty labels at its wheels", /visible: word\.text !== F\.NONE/.test(source("Overview.qml")), true)
+
+    // ---- seen on the pictures of the demo document
+    ok("a warning and a fault are orange", [alerts({447: 1, 461: 1}), alerts({447: 0, 660: 8, 661: 16, 662: 4, 663: 16, 664: 7}).slice(0, 2)],
+        [["Tyres = no message from the car", "Low range or fuel warning = warning !", "12 V battery fault = fault !"], ["Front tyres, left and right = not monitored \u00b7 OK", "Rear tyres, left and right = flat \u00b7 OK !"]])
+    ok("a line with a warning shows its value in orange and gets no arrow", /color: line\.row\[3\] \? Style\.ambiance\.color_orange : Style\.ambiance\.color_1/.test(source("Rows.qml")) && /visible: !!line\.row\[2\]/.test(source("Rows.qml")), true)
+    const esave = car => vm.runInNewContext(/\["eSave", (.*?)\],\r?\n/.exec(source("MyCar.qml"))[1], {F, page: {car}})
+    ok("eSave: on, on with what is held back, off, not known", [esave({630: 1}), esave({630: 1, 710: 3}), esave({630: 1, 710: 1}), esave({630: 0, 710: 1}), esave({})], ["On", "On", "On, 20 km", "Off", "--"])
+    const km = (hybrid, d) => vm.runInNewContext(property("DriveTab.qml", "electricKm"), {hybrid, d})
+    ok("electric kilometres: always a number", [km(true, {}), km(true, {ekm: 2.6, km: 4.8}), km(false, {km: 12.5}), km(false, {})], [0, 2.6, 12.5, 0])
+    const states = /slowing \? \(live\.rate[^]*?"Standing"/.exec(source("NowTab.qml"))[0].match(/"[A-Z][^"]*"/g).map(s => s.length - 2)
+    ok("what the car does stays beside the big number", [states.length, Math.max(...states) <= 18], [9, true])
+}
+
+// ---- numbers and times, as before
+ok("numbers", [F.fixed(12860), F.fixed(-18), F.fixed(-0.04, 1), F.fixed(undefined), F.fixed(1.35, 2)], ["12 860", "\u221218", "0.0", "--", "1.35"])
+ok("a value nobody can read yet is not shown", [F.value({488: 81}, 488), F.value({486: 130}, 486), F.value({486: 255}, 486)], [undefined, 90, undefined])
+console.log(`${checks} checks, ${bad ? bad + " FAILED" : "ALL PASSED"}`)
+process.exit(bad ? 1 : 0)

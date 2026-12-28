@@ -1,0 +1,575 @@
+"""garage.cmd CAR COMMAND  - brings Garage from this PC to the car's NAC, over the board's Wi-Fi.
+
+  status            what is there, and how it is doing                      (changes nothing)
+  data              copies the kept drives to this PC                       (changes nothing)
+  data back         puts drives that are only on this PC on the NAC again; what is on the NAC stays
+  try               tile and pages out of the NAC's memory: gone after a restart of the NAC
+  try-end           ends that at once
+  install           keeps Garage in /opt/garage; the next start of the NAC is a trial start, the one after that is without it
+  back              the version that was on this NAC before (garage\\versions), with all kept drives; switched on if this one is
+  on                for good, after a trial start that went well
+  once | off        one more trial start | without Garage from now on
+  settings          sends CAR\\garage.conf (which parts are on, 10-minute rule)
+  uninstall [all]   takes everything away again; "all" also deletes the kept drives
+  rescue            what the recovery counted. It comes with "install" and only watches, until somebody says "on"
+  rescue on | watch | off | reset | test N      on: Garage off after 2 failed starts of the NAC in a row, all mods too after 3
+  rescue undo       switches on again what the recovery has switched off, also when Garage is no longer there
+
+CAR is 508 or e2008. "try" and "install" take a kept version too: .\\garage.cmd 508 try 1.0
+Nothing of Peugeot's is changed: the two pages with the additions are made here from the NAC's own files and only laid over them while
+the NAC runs. The NAC must be the one of the backup (its unique number is compared first).
+"""
+import datetime
+import hashlib
+import importlib.util
+import io
+import math
+import os
+import re
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+APP = HERE.parent
+WS = Path(os.environ.get('GARAGE_TEST_WS', APP.parent))        # where the folders 508 and e2008 are
+VERSIONS = APP/'versions'                                       # kept older versions, complete: VERSION, make_pages.py, car
+sys.dont_write_bytecode = True
+
+UI = '/mnt/mmc_ovip/media/datastore/ui/HMIApplications'
+FOLDERS = ('bin', 'icons', 'qml', 'run', 'units')
+SCRIPT = '/opt/garage/run/garage.sh'
+RESCUE = '/opt/garage-rescue/rescue.sh'
+HERE_I_AM = 'garage-connected'
+NAC = os.environ.get('NAC_ADDRESS') or '192.168.4.2'             # the board gives the addresses. Each car's key is kept under its own name, the 508's under .2
+FRESH = 14                                                      # days a backup counts as fresh
+DRIVE = {'508': 'hybrid', 'e2008': 'electric'}                  # what drives them, as in car/qml/Car.js
+LOOK = '.\\garage.cmd {car} status'                               # mods.py uses this file too and says its own command
+
+
+def stop(text):
+    print(f'\n{text}')
+    raise SystemExit(1)
+
+
+def ssh(car, command, data=b''):
+    """Runs a command on the NAC. Returns (exit code, its output)."""
+    fake = os.environ.get('GARAGE_TEST_SSH')
+    if fake:
+        line = [sys.executable, '-X', 'utf8', fake]
+    else:
+        own = Path(os.environ.get('SystemRoot', r'C:\Windows'))/'System32/OpenSSH/ssh.exe'
+        line = [str(own) if own.exists() else 'ssh']
+    if (WS/car/'.ssh_nac').exists():                              # a key of your own, if the NAC asks for one
+        line += ['-i', str(WS/car/'.ssh_nac')]
+    for o in ('ConnectTimeout=15', 'ServerAliveInterval=15', 'ServerAliveCountMax=8', 'StrictHostKeyChecking=accept-new', 'HostKeyAlias='+('192.168.4.2' if car == '508' else 'nac-'+car)):
+        line += ['-o', o]
+    done = subprocess.run(line+[f'root@{NAC}', f'echo {HERE_I_AM}; '+command], input=data, stdout=subprocess.PIPE)
+    there, out = done.stdout[:len(HERE_I_AM)+1] == HERE_I_AM.encode()+b'\n', done.stdout[len(HERE_I_AM)+1:]
+    if done.returncode == 255 and there:
+        stop('THE CONNECTION BROKE OFF in the middle. What was begun is finished by the NAC itself. Wait a minute, connect the laptop to\n'
+             f'the OPEN-MY-NAC Wi-Fi again and look: {LOOK.format(car=car)}      (a restart of the NAC is always allowed)')
+    if not there:
+        stop('NO CONNECTION. Nothing was changed on the car. Check that the laptop is on the OPEN-MY-NAC Wi-Fi, that the board is in\n'
+             "the NAC's USB port, that the NAC is on and that no other window is connected to it.")
+    return done.returncode, out
+
+
+# ---- which NAC is it, and is there a way back ----
+PROBE = APP.parent/'tools/nac-probe-kit/probe.cmd'              # with its whole path: it lies in another folder than garage.cmd
+NO_BACKUP = f'There is no backup of the {{car}} on this PC yet. It comes first: {PROBE} {{car}} backup'
+
+
+def backups(car):
+    return sorted((WS/car/'backup').glob('*.tar'), key=lambda f: f.stat().st_mtime, reverse=True)
+
+
+# How a NAC is recognised: by the address of its own Wi-Fi. It was written once, when the unit was new, and every backup has it.
+# Not by /etc/machine-id: the NAC makes a new one at every start.
+MARK = 'Data/mnt-wt/wifi/node/mac.txt'
+
+
+def identity(car):
+    """The checksum of the NAC's mark, out of the newest backup that has it."""
+    for f in backups(car):
+        try:
+            with tarfile.open(f) as tar:
+                mark = tar.extractfile(MARK).read()
+        except (KeyError, tarfile.TarError, OSError):
+            continue
+        if re.match(rb'([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', mark) and mark.strip(b'0:\0\r\n '):      # only zeros would be no address: another NAC could say the same
+            return hashlib.md5(mark).hexdigest()
+    stop(NO_BACKUP.format(car=car))
+
+
+def fresh_backup(car):
+    if not backups(car):
+        stop(NO_BACKUP.format(car=car))
+    age = (datetime.datetime.now()-datetime.datetime.fromtimestamp(backups(car)[0].stat().st_mtime)).days
+    if age > FRESH:
+        stop(f'The newest backup of the {car} is {age} days old. First make a new one: {PROBE} {car} backup')
+
+
+def right_nac(car):
+    return f'[ "$(cat /{MARK} 2>/dev/null | md5sum | cut -c1-32)" = {identity(car)} ] || exit 71; '
+
+
+def told(car, code, out):
+    """Prints the NAC's answer; stops if it was the wrong NAC, or if another command is at work there."""
+    if code == 71:
+        stop(f'THIS IS NOT THE NAC OF THE {car.upper()}: the address of its Wi-Fi is not the one in your backup. Nothing was done.')
+    text = out.decode('utf-8', 'replace').strip()
+    if code == 77:
+        name, secs = (text.split()+['a command', '?'])[:2] if text else ('a command', '?')
+        stop(f'Another command is still running on the NAC: {name}, for {secs} seconds. Please wait until it is done. Nothing was done.')
+    if text:
+        print('\nThe NAC says:\n  '+text.replace('\n', '\n  '))
+    return code
+
+
+def note(car, text):
+    with open(WS/car/'garage-log.txt', 'a', encoding='utf-8') as f:
+        f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M} {text}\n")
+
+
+def ask(text):
+    print(f'\n{text}')
+    if '--yes' in sys.argv:
+        return
+    try:
+        answer = input('Type yes to go on: ')
+    except EOFError:                                             # no keyboard behind it
+        answer = ''
+        print()
+    if answer.strip().lower() != 'yes':
+        stop('Nothing was done.')
+
+
+# ---- what is sent ----
+def settings_file(car):
+    """CAR/garage.conf; made from the template the first time, and lines that a newer version needs are added."""
+    f, template = WS/car/'garage.conf', (APP/'car/garage.conf').read_text(encoding='utf-8').replace('\ncar=508\n', f'\ncar={car}\n')
+    if not f.exists():
+        f.write_text(template, encoding='utf-8', newline='\n')
+    have, said, more = {x.split('=')[0] for x in f.read_text(encoding='utf-8').splitlines() if x[:1] != '#'}, [], []
+    for x in template.splitlines():
+        said = said+[x] if x[:1] == '#' else said
+        if x[:1] != '#' and '=' in x:
+            more += [*said, x] if x.split('=')[0] not in have else []
+            said = []
+    if any(x != x.rstrip() for x in f.read_text(encoding='utf-8').splitlines()):              # a blank behind on or off: not every reader of this file on the NAC overlooks it
+        f.write_text('\n'.join(x.rstrip() for x in f.read_text(encoding='utf-8').splitlines())+'\n', encoding='utf-8', newline='\n')
+    if more:
+        f.write_text(f.read_text(encoding='utf-8').rstrip('\n')+'\n'+'\n'.join(more)+'\n', encoding='utf-8', newline='\n')
+    # pages and reader take from these two lines what drives the car (car/qml/Car.js): never send those of another car
+    said = dict(x.strip().split('=', 1) for x in f.read_text(encoding='utf-8').splitlines() if '=' in x and x[:1] != '#')
+    if said.get('car') != car or (said.get('powertrain') or DRIVE[car]) != DRIVE[car]:
+        stop(f"{f} does not fit the {car}: it says car={said.get('car', '')}"+(f" and powertrain={said['powertrain']}" if said.get('powertrain') else '')+f'.\n'
+             f'It has to say car={car}, without a line powertrain=. Nothing was changed on the car.')
+    return f
+
+
+def setting(car, name):
+    return dict(x.strip().split('=', 1) for x in settings_file(car).read_text(encoding='utf-8').splitlines() if '=' in x and x[:1] != '#').get(name, '')
+
+
+def version_folder(name=None):
+    """(folder with car/, its page maker). Without a name: the present version."""
+    base = APP if name is None else VERSIONS/name
+    if not (base/'VERSION').exists():
+        stop(f"There is no version {name} on this PC. Kept versions: {', '.join(sorted(f.name for f in VERSIONS.iterdir())) or 'none'}")
+    maker = importlib.util.spec_from_file_location('pages_'+(name or 'now').replace('.', '_'), base/('make_pages.py' if name else 'tools/make_pages.py'))
+    module = importlib.util.module_from_spec(maker)
+    maker.loader.exec_module(module)
+    return base, module
+
+
+def stock_pages(car, make_pages):
+    """The NAC's own two pages: from this PC if they were fetched before, else from the NAC."""
+    kept, need, old = WS/car/'stock-pages', [], {}
+    for md5, place, *_ in make_pages.pages_of(car):
+        f = kept/place.rsplit('/', 1)[1]
+        if f.exists() and hashlib.md5(f.read_bytes()).hexdigest() == md5:
+            old[f.name] = f.read_bytes()
+        else:
+            need.append((md5, place, f))
+    if need:
+        print(f"Fetching {'the stock page' if len(need) == 1 else 'the two stock pages'} from the NAC of the {car}...")
+        ui = os.environ.get('GARAGE_TEST_UI', UI)
+        code, out = ssh(car, right_nac(car)+f"cd {ui} && tar -cf - {' '.join(p for _, p, _ in need)}")
+        told(car, code, b'')
+        try:
+            with tarfile.open(fileobj=io.BytesIO(out)) as tar:
+                got = {m.name.lstrip('./'): tar.extractfile(m).read() for m in tar if m.isfile()}
+        except tarfile.TarError:
+            stop('The NAC did not send its pages. Nothing was changed.')
+        for md5, place, f in need:
+            if hashlib.md5(got.get(place, b'')).hexdigest() != md5:
+                stop(f'{f.name} on this NAC is not the stock page of firmware 44.07.33.32 (another mod, another version, or Garage is\n'
+                     'on already). Nothing was changed.')
+            kept.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(got[place])
+            old[f.name] = got[place]
+    return old
+
+
+def package(car, name=None):
+    """Everything that goes to the NAC, as a tar archive with a list of checksums in it."""
+    files = {}
+    base, make_pages = version_folder(name)
+    for folder in FOLDERS:
+        for f in sorted((base/'car'/folder).iterdir()):
+            data = f.read_bytes()
+            if folder in ('qml', 'run', 'units'):
+                data = data.replace(b'\r\n', b'\n')
+            files[f'{folder}/{f.name}'] = data
+    tile = {} if name == '1.0' else {'tile': setting(car, 'tile')}
+    pages, listing, said = make_pages.make(stock_pages(car, make_pages), car, int(os.environ.get('GARAGE_TEST_MARK', 10000)), **tile)
+    print(('The page: ' if len(pages) == 1 else 'The two pages: ')+'; '.join(said))
+    files.update({f'pages/{n}': d for n, d in pages.items()})
+    files['pages/pages.txt'] = listing.encode('ascii')
+    files['garage.conf'] = settings_file(car).read_bytes().replace(b'\r\n', b'\n')
+    small = os.environ.get('GARAGE_TEST_ICONS')                 # the emulator's screen needs smaller ones
+    if small:
+        files.update({f'icons/{f.name}': f.read_bytes() for f in Path(small).iterdir() if f'icons/{f.name}' in files})
+    missing = [n for n in ('bin/garaged', 'run/garage.sh', 'qml/Home.qml', 'icons/garage', 'units/garage.service') if not files.get(n)]
+    if missing:
+        stop(f'Not complete on this PC: {missing}')
+    total = hashlib.md5(''.join(hashlib.md5(files[n]).hexdigest() for n in sorted(files)).encode()).hexdigest()
+    version = f"{(base/'VERSION').read_text().strip()} ({total[:8]})"
+    files['run/version'] = (version+'\n').encode()
+    files['installer.sh'] = (APP/'car/run/garage.sh').read_bytes().replace(b'\r\n', b'\n')      # always the present one: an older version may have had an installer with faults
+    files['files.md5'] = ''.join(f'{hashlib.md5(d).hexdigest()}  {n}\n' for n, d in sorted(files.items())).encode()
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode='w', format=tarfile.USTAR_FORMAT) as tar:
+        for name in sorted(files):
+            i = tarfile.TarInfo(name)
+            i.size, i.mode = len(files[name]), 0o755 if name in ('bin/garaged', 'run/garage.sh') else 0o644
+            i.uname = i.gname = 'root'
+            i.mtime = 1798000000
+            tar.addfile(i, io.BytesIO(files[name]))
+    print(f'Garage {version}: {len(files)} files, {len(out.getvalue())//1024} kB')
+    return out.getvalue(), version
+
+
+def one_at_a_time(what):
+    """A folder in the NAC's memory is the lock: it can't be made twice. It says who holds it; one that nobody holds any more is taken over."""
+    return ('B=/tmp/garage-busy; read -r now rest </proc/uptime; now=${now%%.*}; if ! mkdir $B 2>/dev/null; then read -r p since name rest 2>/dev/null <$B/who; '
+            'if [ -z "$p" ]; then sleep 2; read -r p since name rest 2>/dev/null <$B/who; fi; '      # made just now: who holds it comes a moment later
+            'if [ -n "$p" ] && [ -d "/proc/$p" ] && [ $((now-since)) -lt 900 ]; then echo "$name $((now-since))"; exit 77; fi; mkdir -p $B; fi; '
+            f'echo "$$ $now {what}" >$B/who; trap \'read -r p rest 2>/dev/null <$B/who; [ "$p" != $$ ] || rm -rf /tmp/garage-busy\' EXIT; trap "exit 78" HUP INT TERM; ')
+
+
+def unpack(folder):
+    return (f'rm -rf {folder}; mkdir -p {folder} && tar -xf - -C {folder} && cd {folder} && md5sum -c files.md5 >/dev/null 2>&1 || '
+            f'{{ echo "the files did not arrive complete, nothing was changed"; cd /; rm -rf {folder}; exit 72; }}; cd /; ')
+
+
+def on_its_own(command, seconds):
+    """The NAC finishes the work even if the Wi-Fi breaks off in the middle. Until then the work itself holds the lock (one_at_a_time)."""
+    return ('L=/tmp/garage-run.$$; '
+            f"( trap '' HUP; read -r me rest </proc/self/stat; read -r p since name <$B/who; echo \"$me $since $name\" >$B/who; {{ {command}; }} >$L.log 2>&1 </dev/null; echo $? >$L.new; "
+            'rm -rf /tmp/garage-busy; mv $L.new $L.end; sleep 60; rm -f $L.log $L.end ) >/dev/null 2>&1 </dev/null & '
+            f'n=0; while [ ! -e $L.end ] && [ $n -lt {seconds} ]; do sleep 1; n=$((n+1)); done; cat $L.log; '
+            'exit $(cat $L.end 2>/dev/null || echo 73)')
+
+
+def still_working(car, code):
+    """73: not a failure, only longer than expected."""
+    if code == 73:
+        stop(f'STILL WORKING. The NAC goes on by itself. Look again in a minute: {LOOK.format(car=car)}')
+
+
+def not_both(car):
+    """The probe kit reads the same messages: never both at once."""
+    return ('p=$(cat /tmp/nacprobe/out/pid 2>/dev/null); if [ -n "$p" ] && [ -d "/proc/$p" ]; then '
+            f'echo "the probe kit is recording: first end that with probe.cmd {car} fetch (it also brings the recording to the laptop), then this again"; exit 76; fi; ')
+
+
+INSTALL = 'sh /tmp/garage-new/installer.sh install /tmp/garage-new; c=$?; rm -rf /tmp/garage-new; '
+
+
+# ---- the commands ----
+def try_(car, name=None):
+    fresh_backup(car)
+    data, version = package(car, name)
+    ask(f'This shows Garage {version} on the {car} out of the NAC\'s memory. Two programs of the NAC restart (Applications and i-Cockpit\n'
+        'Amplify): the screen may go back to its start page for some seconds. Nothing is kept: a restart of the NAC takes all of it away.\n'
+        'Only with the car parked.')
+    code = told(car, *ssh(car, right_nac(car)+one_at_a_time('try')+not_both(car)+'[ ! -e /opt/garage/pages/pages.txt ] || { echo "Garage is installed or being tried already"; exit 74; }; '
+                          + unpack('/tmp/garage-try')+on_its_own('sh /tmp/garage-try/run/garage.sh try', 90), data))
+    note(car, f'try {version}: exit code {code}')
+    still_working(car, code)
+    if code:
+        stop('The trial did not start. A restart of the NAC takes everything away in any case.')
+    print('\nNow press the Applications button on the car: "Garage" is the last tile'+(' of Vehicle Apps' if setting(car, 'tile') != 'connectivity' and name != '1.0' else '')+'. To end the trial: .\\garage.cmd '+car+' try-end,\nor restart the NAC.')
+
+
+def install(car, name=None):
+    fresh_backup(car)
+    data, version = package(car, name)
+    ask(f'This keeps Garage {version} in /opt/garage on the NAC of the {car} and adds its start units. The next start of the NAC is a\n'
+        'trial start: Garage is there once. The start after that is without it, until you say: .\\garage.cmd '+car+' on'
+        + ('' if name and not (VERSIONS/name/'car/run/rescue.sh').exists() else
+           '\nThe recovery comes with it, in /opt/garage-rescue. It only counts and writes down; it switches nothing off.'))
+    code = told(car, *ssh(car, right_nac(car)+one_at_a_time('install')+not_both(car)+unpack('/tmp/garage-new')+on_its_own(INSTALL+'[ $c = 0 ]', 180), data))
+    note(car, f'install {version}: exit code {code}')
+    still_working(car, code)
+    if code:
+        stop(f'NOT INSTALLED. The NAC goes on with its own pages. What is there now: .\\garage.cmd {car} status')
+    print('\nInstalled. Restart the NAC now for the trial start (hold the volume knob for 15 to 20 seconds, until the screen goes dark), then look at\n'
+          f'Garage. Leave the NAC on for two minutes: only then this start counts as good, and .\\garage.cmd {car} on works.')
+
+
+def back(car):
+    """The version that was on this NAC before, over the present one. It had good starts here, so it stays switched on if this one is."""
+    kept = sorted((f.name for f in VERSIONS.iterdir()), key=lambda n: [int(x) for x in n.split('.')]) if VERSIONS.exists() else []
+    present = (APP/'VERSION').read_text().strip()
+    code, out = ssh(car, right_nac(car)+'[ -e /opt/garage/installed ] || { echo "Garage is not installed on this NAC"; exit 1; }; '
+                                        'read -r now rest 2>/dev/null </opt/garage/run/version; read -r before rest 2>/dev/null </opt/garage/state/previous; echo "- ${now:-?} ${before:-?}"; exit 0')
+    if code:
+        told(car, code, out)
+        stop('NOT DONE.')
+    now, before = (out.decode('ascii', 'replace').split()+['?', '?', '?'])[1:3]
+    said = ''
+    if before == '?':                                            # nothing noted: this is the first version there, or an older one had no such note
+        before = ([n for n in kept if n != now] or ['?'])[-1]
+        said = '\nThe NAC has not noted which version was there before. This is the newest one kept on this PC.'
+        if before == '?':
+            stop('There is no older version on this PC.')
+    if before != present and before not in kept:
+        stop(f"Version {before} was there before, but it is not on this PC. Kept versions: {', '.join(kept) or 'none'}. Choose one with: .\\garage.cmd {car} install VERSION")
+    data, version = package(car, None if before == present else before)
+    ask(f'This puts Garage {version} over version {now} on the NAC of the {car}. The drives it has kept stay. It counts from the next restart of the NAC.{said}')
+    code = told(car, *ssh(car, right_nac(car)+one_at_a_time('back')+not_both(car)+unpack('/tmp/garage-new')+on_its_own(
+        '[ -e /opt/garage/state/off ]; was_off=$?; '+INSTALL+f'[ $c != 0 ] || [ $was_off = 0 ] || sh {SCRIPT} on || c=79; ( exit $c )', 180), data))
+    note(car, f'back to {version}: exit code {code}')
+    still_working(car, code)
+    if code == 79:
+        stop('The older version is there, but it was made with other settings than last time, so it has to prove itself once more: restart the NAC,\n'
+             f'leave it on for two minutes, then: .\\garage.cmd {car} on')
+    if code:
+        stop('NOT DONE. Look at what is there now: .\\garage.cmd '+car+' status')
+    print('\nDone. Restart the NAC (hold the volume knob for 15 to 20 seconds, until the screen goes dark): then the older version is there.')
+
+
+# nothing to talk to: not installed, or an installation that was cut off in the middle
+NOT_THERE = (f'[ -e {SCRIPT} ] || {{ if [ -s /opt/garage/state/off ]; then echo "Garage is switched OFF: $(cat /opt/garage/state/off)"; else echo "Garage is not on this NAC"; fi; exit 0; }}; ')
+
+
+def simple(car, what, *more):
+    code = told(car, *ssh(car, right_nac(car)+('' if what == 'status' else one_at_a_time(what))+NOT_THERE+f'sh {SCRIPT} {what} {" ".join(more)}'))
+    if what != 'status':
+        note(car, f'{what}: exit code {code}')
+        if code:
+            stop('NOT DONE.')
+
+
+def try_end(car):
+    code = told(car, *ssh(car, right_nac(car)+one_at_a_time('try-end')+'[ -d /tmp/garage-try ] || { echo "nothing is being tried"; exit 0; }; '
+                          'cp /tmp/garage-try/run/garage.sh /tmp/garage-end.sh; '+on_its_own('sh /tmp/garage-end.sh try-end; rm -rf /tmp/garage-try /tmp/garage-end.sh', 90)))
+    note(car, f'try-end: exit code {code}')
+    still_working(car, code)
+
+
+# -> M: the mods that the recovery has switched off, " 01 03". Their marks stay when Garage and the recovery are removed
+MARKED = ('M=; for f in /opt/nac-unchained/features/*/DISABLED; do [ "$(cat "$f" 2>/dev/null)" = recovery ] || continue; m=${f%/DISABLED}; m=${m##*/}; M="$M ${m%%-*}"; done; ')
+
+
+def uninstall(car, *more):
+    every = 'all' in more
+    ask(f'This takes Garage off the NAC of the {car}'+(' together with all the drives it has kept, and the recovery with it.' if every else '. The drives it has kept stay in /opt/garage/data.\n'
+        'A recovery that only watches goes too; one that is switched on stays, because it also looks after the mods.'))
+    script = (APP/'car/run/garage.sh').read_bytes().replace(b'\r\n', b'\n')      # the present one, also over an older version or what is left of one
+    code = told(car, *ssh(car, right_nac(car)+one_at_a_time('uninstall')+MARKED
+                          + f'[ -z "$M" ] || echo "The recovery has switched off the mods$M, and they stay off. On again, also later: garage.cmd {car} rescue undo"; '
+                          + '[ -e /opt/garage/run ] || [ -e /opt/garage/state ] || [ -e /opt/garage-rescue ] || ls /etc/systemd/system/garage*.service >/dev/null 2>&1 || '
+                            '{ echo "Garage is not on this NAC"; exit 0; }; '
+                          + f'E=/tmp/garage-end.sh; cat >$E; [ "$(md5sum <$E | cut -c1-32)" = {hashlib.md5(script).hexdigest()} ] || {{ rm -f $E; echo "the script did not arrive complete, nothing was changed"; exit 72; }}; '
+                          + on_its_own(f'sh /tmp/garage-end.sh uninstall {"all" if every else ""}; c=$?; rm -f /tmp/garage-end.sh; [ $c = 0 ]', 90), script))
+    note(car, f'uninstall: exit code {code}')
+    still_working(car, code)
+    if code:
+        stop('NOT REMOVED completely. What is still there does nothing.')
+    print('\nRestart the NAC: then its own pages show again.')
+
+
+def rescue(car, what='status', n=''):
+    """The recovery (car/run/rescue.sh). It has a folder of its own on the NAC and also looks after the mods."""
+    words = {'status': 'status', 'off': 'mode off', 'watch': 'mode watch', 'on': 'mode on', 'reset': 'reset', 'test': f'test {n}'}
+    if what == 'undo':
+        return undo(car)
+    if what not in words or (what == 'test') != (n in tuple('123456789')):
+        stop('rescue, rescue on, rescue watch, rescue off, rescue reset, rescue undo, or rescue test 1 ... 9')
+    if what == 'on':
+        ask(f'This switches the recovery on the NAC of the {car} on. After 2 starts of the NAC in a row that failed, it switches Garage off, after 3 all\n'
+            f'mods of nac_unchained too. Nothing is deleted, and only you can switch them on again: .\\garage.cmd {car} rescue undo')
+    if what == 'test':
+        ask(f'The next {n} starts of the NAC will count as failed, although nothing is broken. If the recovery is switched on, it really switches off:\n'
+            'Garage after 2 of them, all mods after 3. If it only watches, it writes down what it would do.')
+    code = told(car, *ssh(car, right_nac(car)+('' if what == 'status' else one_at_a_time('rescue'))+f'[ -e {RESCUE} ] || {{ echo "The recovery is not on this NAC. It comes with: install"; exit 1; }}; '
+                               + (f'sh {RESCUE} acted; ' if what == 'status' else '')+f'sh {RESCUE} {words[what]}'))
+    if what != 'status':
+        note(car, f'rescue {words[what]}: exit code {code}')
+    if code:
+        stop('NOT DONE.' if what != 'status' else 'Nothing to show.')
+
+
+def undo(car):
+    """What the recovery has switched off is on again. A mod that somebody else switched off stays off."""
+    ask(f'This switches on again what the recovery has switched off on the NAC of the {car}: its mods, and Garage with a trial start.\n'
+        'It counts after a restart of the NAC. What you have switched off yourself stays off.')
+    code, out = ssh(car, right_nac(car)+one_at_a_time('rescue')+MARKED+'L=$M; for n in $L; do rm -f /opt/nac-unchained/features/$n-*/DISABLED; done; sync; '
+                    + MARKED+'[ -z "$M" ] || { echo "the mods$M could not be switched on"; exit 1; }; G=; '
+                    'case $(cat /opt/garage/state/off 2>/dev/null) in recovery*) sh /opt/garage/run/garage.sh once || exit 1; G=1 ;; '
+                    f'*) [ ! -e {RESCUE} ] || sh {RESCUE} reset ;; esac; '
+                    'if [ -n "$L$G" ]; then echo "on again: ${L:+the mods$L}${G:+${L:+, and }Garage}"; else echo "the recovery has switched nothing off"; fi')
+    told(car, code, out)
+    note(car, f'rescue undo: exit code {code}')
+    if code:
+        stop('NOT DONE completely. The same command again.')
+    if b'on again: ' in out:
+        print('\nRestart the NAC now. If Garage was switched off too, this is a trial start: leave the NAC on for two minutes, then\n'
+              f'.\\garage.cmd {car} on')
+
+
+def settings(car):
+    f = settings_file(car)
+    text = f.read_bytes().replace(b'\r\n', b'\n')
+    code = told(car, *ssh(car, right_nac(car)+one_at_a_time('settings')+'[ -d /opt/garage/data ] || { echo "Garage is not on this NAC"; exit 1; }; C=/opt/garage/garage.conf; '
+                          f'cat >$C.new; if [ "$(md5sum <$C.new | cut -c1-32)" = {hashlib.md5(text).hexdigest()} ] && sync && mv -f $C.new $C; then sync; echo "settings are there"; '
+                          'else rm -f $C.new; echo "The settings did not arrive complete. The old ones stay."; exit 1; fi', text))
+    if code:
+        stop(f'The settings of {f} were not sent.')
+    print('They count when Garage is opened the next time. Only after a restart of the NAC: car, power_plus, stand_minutes. Only with the next\n'
+          'install or try: tile.')
+
+
+def fetch(car):
+    """What the NAC keeps: {file name: its bytes}. All of it, or a stop."""
+    code, out = ssh(car, right_nac(car)+'cd /opt/garage 2>/dev/null && [ -d data ] || exit 75; tar -cf - data $(ls state/log 2>/dev/null)')
+    if code == 75:
+        stop('Garage is not on this NAC, there are no drives to copy.')
+    told(car, code, b'')
+    try:
+        with tarfile.open(fileobj=io.BytesIO(out)) as tar:
+            got = {m.name.rsplit('/', 1)[-1]: tar.extractfile(m).read() for m in tar if m.isfile()}
+    except tarfile.TarError:
+        got = {}
+    if code or not got or not out.endswith(bytes(1024)):         # an archive that is complete ends with 1024 zeros
+        stop('The copy is not complete. Nothing on this PC was changed. Please try again.')
+    return {n: d for n, d in got.items() if n[0] != '.' and not n.endswith('.new')}
+
+
+def whole(name, line):
+    """Is this a line as the recorder writes it? A power cut may have left half a line, or one of zeros."""
+    w, (least, begin, end) = line.split(';'), {'d': (22, 0, 10), 'm': (9, 1, 9), 'b': (4, 1, 3)}.get(name[0], (5, 1, 4))       # drives, months, best, prices
+    try:
+        return len(w) >= least and all(math.isfinite(float(x)) for x in w[begin:end])
+    except ValueError:
+        return False
+
+
+def rows(text, name):
+    """{first number or word of a line: the line}, only whole ones, without the head"""
+    lines = text.decode('utf-8', 'replace').split('\n')[:-1]      # what stands behind the last line end was cut off
+    return {x.split(';')[0]: x for x in (y.rstrip('\r') for y in lines) if x and x[0] != '#' and whole(name, x)}
+
+
+def head_of(*texts):
+    return next((x for t in texts for x in t.decode('utf-8', 'replace').splitlines() if x[:1] == '#'), '#')
+
+
+def data(car, what=''):
+    if what not in ('', 'back'):
+        stop('data, or data back')
+    got, target, count = fetch(car), WS/car/'garage-data', 0
+    if what:
+        return data_back(car, got, target)
+    target.mkdir(parents=True, exist_ok=True)
+    for name, new in got.items():
+        f = target/name
+        old = f.read_bytes() if f.exists() and name.endswith('.csv') else b''
+        if len(old) > len(new) or set(rows(old, name))-set(rows(new, name)):
+            kept = target/f'{f.stem}-before-{datetime.date.today()}.csv'           # something that is here is not on the NAC any more: keep both
+            while kept.exists():
+                kept = kept.with_name(kept.stem+'x.csv')
+            f.replace(kept)
+        f.write_bytes(new)
+        count += len(rows(new, name)) if name.startswith('drives-') else 0
+    print(f'{count} drives, saved in {target}')
+
+
+def month_line(month, drives):
+    """The sum of a month, worked out from its drives as the recorder does it (reader/garaged.c, keep_drive)."""
+    x = [[float(w) for w in line.split(';')[:10]] for line in drives.values()]
+    return f'{month};{len(x)};'+';'.join(f'{sum(d[k] for d in x):.{n}f}' for k, n in ((3, 2), (4, 3), (5, 3), (6, 3), (7, 3), (9, 2), (1, 0)))
+
+
+def data_back(car, there, folder):
+    """Puts drives that are only on this PC on the NAC again. What the NAC has stays, line by line."""
+    here = {f.name: f.read_bytes() for f in folder.glob('*.*') if re.fullmatch(r'drives-20\d\d-\d\d\.csv|(months|prices|best)\.csv|(climate|sign)\.txt', f.name)} if folder.exists() else {}
+    if not here:
+        stop(f'There are no drives of the {car} on this PC ({folder}).')
+    for f in sorted(folder.glob('*-before-*.csv')):              # what "data" put aside, because the NAC had less by then
+        name = f.name.split('-before-')[0]+'.csv'
+        if re.fullmatch(r'drives-20\d\d-\d\d\.csv|(months|prices)\.csv', name):
+            old, now = f.read_bytes(), here.get(name, b'')
+            lines = {**rows(old, name), **rows(now, name)}
+            here[name] = ('\n'.join([head_of(now, old)]+[lines[k] for k in sorted(lines)])+'\n').encode()
+    new, added = {}, 0
+    for name, text in here.items():
+        if name.startswith('drives-') or name in ('months.csv', 'prices.csv'):
+            lines = {**rows(text, name), **rows(there.get(name, b''), name)}
+            new[name] = '\n'.join([head_of(there.get(name, b''), text)]+[lines[k] for k in sorted(lines)])+'\n'
+            if name.startswith('drives-'):
+                added += len(lines)-len(rows(there.get(name, b''), name))
+        elif name not in there:
+            new[name] = text.decode('utf-8', 'replace')
+    if 'months.csv' in new:
+        head, lines = new['months.csv'].splitlines()[0], rows(new['months.csv'].encode(), 'months.csv')
+        for name, text in new.items():
+            if name.startswith('drives-'):
+                lines[name[7:14]] = month_line(name[7:14], rows(text.encode(), name))
+        new['months.csv'] = '\n'.join([head]+[lines[k] for k in sorted(lines)])+'\n'
+    new = {n: t.encode() for n, t in new.items() if t.encode() != there.get(n)}
+    if not new:
+        print('Everything that is on this PC is on the NAC already.')
+        return
+    ask(f'This puts {added} drives of this PC on the NAC of the {car} again. Everything that is on the NAC stays. The recorder pauses for some seconds.')
+    files = {**new, 'before': ''.join(f"{hashlib.md5(there[n]).hexdigest() if n in there else 'none'} {n}\n" for n in new).encode()}
+    files['files.md5'] = ''.join(f'{hashlib.md5(d).hexdigest()}  {n}\n' for n, d in files.items()).encode()
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode='w', format=tarfile.USTAR_FORMAT) as tar:
+        for name, d in files.items():
+            i = tarfile.TarInfo(name)
+            i.size, i.mode = len(d), 0o644
+            tar.addfile(i, io.BytesIO(d))
+    code = told(car, *ssh(car, right_nac(car)+one_at_a_time('data')+'[ -d /opt/garage/data ] || exit 75; '+unpack('/tmp/garage-back')+on_its_own(
+        'cd /tmp/garage-back; D=/opt/garage/data; c=0; systemctl stop garaged.service 2>/dev/null; n=0; while [ $n -lt 10 ] && [ -n "$(pidof garaged)" ]; do n=$((n+1)); sleep 1; done; '
+        'while read -r was f; do x=none; [ ! -e $D/$f ] || x=$(md5sum <$D/$f | cut -c1-32); [ "$x" = $was ] || c=3; done <before; '
+        f'if [ $c = 0 ]; then for f in {" ".join(new)}; do cp $f $D/$f.new && [ "$(md5sum <$f)" = "$(md5sum <$D/$f.new)" ] && {{ fsync $D/$f.new 2>/dev/null || sync; }} && mv -f $D/$f.new $D/$f || {{ rm -f $D/$f.new; c=4; }}; done; sync; fi; '
+        'systemctl start garaged.service 2>/dev/null; cd /; rm -rf /tmp/garage-back; '
+        'case $c in 0) echo "the drives are there" ;; 3) echo "a drive was saved in between, nothing was changed. Please try again" ;; *) echo "not everything could be written (no room?)" ;; esac; [ $c = 0 ]', 60), out.getvalue()))
+    note(car, f'data back, {added} drives: exit code {code}')
+    still_working(car, code)
+    if code:
+        stop('NOT DONE.')
+
+
+def main():
+    args = [a for a in sys.argv[1:] if a != '--yes']
+    commands = {'status': lambda c, *a: simple(c, 'status'), 'on': lambda c, *a: simple(c, 'on'), 'once': lambda c, *a: simple(c, 'once'),
+                'off': lambda c, *a: simple(c, 'off', '"from the laptop"'), 'try': try_, 'try-end': lambda c, *a: try_end(c),
+                'install': install, 'back': lambda c, *a: back(c), 'uninstall': uninstall, 'rescue': rescue, 'settings': lambda c, *a: settings(c), 'data': data}
+    if len(args) < 2 or args[0].lower() not in ('508', 'e2008') or args[1].lower() not in commands:
+        print(__doc__)
+        return 2
+    car, what = args[0].lower(), args[1].lower()
+    commands[what](car, *[a.lower() for a in args[2:4 if what == 'rescue' else 3]])
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

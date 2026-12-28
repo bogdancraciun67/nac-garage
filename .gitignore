@@ -1,0 +1,18 @@
+# Everything about your own car stays on your PC: backups hold passwords and the identity of the car.
+/508/
+/e2008/
+*.tar
+*.tar.list.txt
+.ssh_nac*
+
+# Files of better_camera: get_better_camera.py fetches them from the author. Not to be passed on from here.
+/vp2-camera/28_VP2_Camera/payload/libs/
+/vp2-camera/28_VP2_Camera/payload/pages/
+
+# Pages of the NAC itself
+stock-pages/
+INTERNET_*.qml
+MULTIDRIVE_*.qml
+
+__pycache__/
+*.exe
