@@ -17,9 +17,9 @@
 | Car | In the car | On the PC only |
 |---|---|---|
 | **508 Hybrid** (2020, 10-inch screen, VisioPark 2) | since 27 December 2026: Garage **1.8**, nac_unchained `243e08b` 01, 03, 05, 06 and 09, mod 28 | 1.9 to 2.2 |
-| **e-2008** (2021, VisioPark 1) | since 28 December 2026: Garage **2.0** with all its parts on, nac_unchained 2.0 with 01, 03, 05, 06 and 08 | 2.1 and 2.2 |
+| **e-2008** (2021, VisioPark 1) | since 29 December 2026: Garage **2.2** with all its parts on, before it 2.0 since 28 December; nac_unchained 2.0 with 01, 03, 05, 06 and 08 | driving with 2.2 |
 
-**2.2 is the newest, but it hasn't run in a car yet.** If you want what has, install that version by its number: `.\garage.cmd 508 install 1.8` or `.\garage.cmd e2008 install 2.0`. For the 508's exact mods take nac_unchained at commit `243e08b` ([ZIP](https://github.com/Omelnyk55/nac_unchained/archive/243e08b.zip)).
+**2.2 is the newest and runs in the e-2008.** It was installed and looked at there with the car parked; the first drive with it is still to come. **It hasn't run in a 508 yet:** for the version that has, use `.\garage.cmd 508 install 1.8`. For the 508's exact mods take nac_unchained at commit `243e08b` ([ZIP](https://github.com/Omelnyk55/nac_unchained/archive/243e08b.zip)).
 
 ### What the e-2008 showed
 
@@ -33,14 +33,14 @@ Garage 2.0 and the five mods worked in the car. A recorded drive (1.9 km at abou
 | The Horizon screen was cut off at both sides | repaired in 2.1 |
 | *Range* and *Consumers* showed little more than "--" | both laid out anew in 2.1 |
 
-The repairs in 2.1 are tested on the PC and still have to prove themselves in the car.
+With 2.2 in the parked car, the head unit answered the question for the last known values, and it was 24 % busy with *Live* open (22 % with 2.0 and the page *Now*). The kW, the kWh and the range by road still have to prove themselves on a drive.
 
 ## Versions
 
 | Version | Date | What is new | In a car |
 |---|---|---|---|
-| **2.2** | 29 December 2026 | what speed costs ("110 instead of 120 km/h: ≈ 14 km more"), the battery over the months, your regular drives, the 508's kWh during the whole drive | not yet |
-| **2.1** | 29 December 2026 | page *Live*, battery % on every page, kW and kWh for the e-2008, range on each kind of road, how fast it could charge, Horizon over the whole width | not yet |
+| **2.2** | 29 December 2026 | what speed costs ("110 instead of 120 km/h: ≈ 14 km more"), the battery over the months, your regular drives, the 508's kWh during the whole drive | e-2008, parked so far |
+| **2.1** | 29 December 2026 | page *Live*, battery % on every page, kW and kWh for the e-2008, range on each kind of road, how fast it could charge, Horizon over the whole width | as part of 2.2 |
 | **2.0** | 28 December 2026 | *Designs* with the full-screen Horizon, charging curve and time to 80 %, range at your own pace, winter and summer, days without petrol, "Plug me in" | e-2008 |
 | **1.9** | 28 December 2026 | moves the cluster map of nac_unchained 2.0. First version on GitHub | no |
 | **1.8** | 27 December 2026 | switches and adjusts mod 28, says when a mod has switched itself off | 508 |
