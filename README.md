@@ -53,20 +53,55 @@ Do you have a **petrol, diesel or other hybrid or electric** car with NAC Wave 4
 
 ## What it shows
 
-### New since 2.0
+### The electric car: e-2008
 
-Drawn on the PC with invented values, to show what the pages look like after some months. "≈" means calculated.
-
-| | |
-|---|---|
-| ![Live](pictures/live.png) **Live (e-2008):** the drive as a landscape. Used above the line, won back below it, heating in orange | ![Live, 508](pictures/live-508.png) **Live (508):** the same for the hybrid, with the days without petrol |
-| ![What speed costs](pictures/range-by-speed.png) **What speed costs (e-2008):** the range at each speed, and the minutes for 100 km | ![Range by road](pictures/range-by-road.png) **Range by road (e-2008):** city, B roads and highway, with the climate on and off |
-| ![How fast it could charge](pictures/live-charging.png) **Charging (e-2008):** what a fast charger could give at this % and this temperature, and the time to 80 % | ![Battery over the months](pictures/battery-months.png) **Battery over the months:** how many kWh a full battery really gives |
-| ![Regular drives](pictures/regular-drives.png) **Regular drives:** finds the ways you drive again and again, and compares the last time with the usual | ![Consumers](pictures/consumers.png) **Consumers (e-2008):** motor, heating and climate, everything else |
+Garage 2.2, page by page. These pictures are drawn on the PC from Garage's real pages, not photographed in the car. Most values are invented, so that the pages look like after some months. The drive of 24.9 km with 15.8 kWh/100 km is a real one of the e-2008. "≈" means calculated: the car doesn't send its battery power in kW, so Garage works it out.
 
 ![Horizon](pictures/horizon.png)
 
 **Horizon,** a design over the whole screen, without the climate bands. It needs mod 03 of nac_unchained for the full width. You can add [designs of your own](garage/DESIGNS.md).
+
+#### Start and Live
+
+| | |
+|---|---|
+| ![Start page](pictures/start-e2008.png) **Start page:** battery %, range, power and consumption before you open anything | ![Live](pictures/live.png) **Live:** the drive as a landscape. Used above the line, won back below it, heating in orange. On the highway it says what 110 instead of 120 km/h gives you |
+| ![Before charging](pictures/live-charging.png) **Before charging:** what a fast charger could give at this % and this temperature, and the time to 80 % on three kinds of charger | ![At a fast charger](pictures/live-fast-charger.png) **At a fast charger:** the charging power, worked out from the rising %, and the time until 80 % |
+| ![Charging at home](pictures/live-charging-home.png) **Charging at home:** the same at a wallbox | ![Horizon while charging](pictures/horizon-charging.png) **Horizon while charging:** the charging curve over the whole screen |
+
+#### Range
+
+| | |
+|---|---|
+| ![By road, now](pictures/range-by-road.png) **By road, now:** city, B roads and highway, with the climate on and off | ![By road, full battery](pictures/range-full-battery.png) **By road, full battery:** the same with 100 % |
+| ![By season](pictures/range-by-season.png) **By season:** a full battery from −10 to 30 °C | ![What speed costs](pictures/range-by-speed.png) **What speed costs:** the range at each speed, and the minutes for 100 km |
+
+#### Battery and consumers
+
+| | |
+|---|---|
+| ![Battery](pictures/battery-e2008.png) **Battery:** charge, range and what the last minutes took | ![Battery over the months](pictures/battery-months.png) **Battery over the months:** how many kWh a full battery really gives |
+| ![Consumers](pictures/consumers.png) **Consumers:** motor, heating and climate, everything else |  |
+
+#### Drives
+
+| | |
+|---|---|
+| ![Now](pictures/now-e2008.png) **Now:** used or won back, with the highest and lowest value, and the drive minute by minute | ![This drive](pictures/this-drive-e2008.png) **This drive:** consumption, what took it, energy won back, cost |
+| ![Last drives](pictures/last-drives-e2008.png) **Last drives:** every drive is kept on the NAC, without a phone or laptop | ![Regular drives](pictures/regular-drives.png) **Regular drives:** finds the ways you drive again and again, and compares the last time with the usual |
+| ![History](pictures/history-e2008.png) **History:** by day and by month, with cost |  |
+
+#### Settings
+
+| | |
+|---|---|
+| ![Prices](pictures/prices-e2008.png) **Prices:** what a kWh costs, and what is lost while charging | ![Garage](pictures/settings-e2008.png) **Garage:** the reminder to plug in, what Garage opens with, recording on or off |
+
+### New for the 508 since 2.0
+
+![Live, 508](pictures/live-508.png)
+
+**Live (508):** the drive as a landscape for the hybrid, with the days without petrol. The battery over the months and the regular drives are there too.
 
 ### The other pages
 
