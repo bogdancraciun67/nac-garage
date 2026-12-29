@@ -47,6 +47,7 @@ var TABLE = {
   "753": {"label": "Range valid flag", "group": "energy", "cars": "both", "map": {"0": "valid", "1": "not valid"}},
   "754": {"label": "Instant consumption", "group": "trip", "cars": "both", "mul": 0.1, "add": 0.0, "unit": "L or kWh/100 km", "none": [65535]},
   "755": {"label": "Range on fuel (508: petrol)", "group": "energy", "cars": "both", "mul": 1.0, "add": 0.0, "unit": "km", "none": [65535]},
+  "623": {"label": "Fuel, as the car names it", "group": "engine", "cars": "both", "map": {"0": "petrol", "1": "diesel"}, "none": [3]},
   "630": {"label": "e-Save on or off", "group": "hybrid", "cars": "508", "map": {"0": "off", "1": "on"}},
   "821": {"label": "Boot", "group": "car", "cars": "both", "map": {"0": "closed", "1": "open"}},
   "822": {"label": "Driver door", "group": "car", "cars": "both", "map": {"0": "closed", "1": "open"}},

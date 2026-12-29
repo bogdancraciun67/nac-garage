@@ -33,6 +33,7 @@ Item {
     readonly property string won: garage ? garage.won : ""      // what one long way of slowing down has just brought
     property var song: null                       // {song, artist, album, secs} while the phone plays music through Android Auto (reader/song.c), else null
     readonly property bool kw: course.kw
+    readonly property int unit: course.unit       // of near, drive and the landscape: 0 %, 1 kW, 2 litres an hour (a car without a drive battery)
     readonly property bool known: course.known
     readonly property string silent: reader ? reader.silent : ""
     readonly property bool wide: !beside || own !== null        // the whole screen, or only its middle

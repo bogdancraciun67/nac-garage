@@ -1,7 +1,7 @@
 """make_icons.py - draws Garage's own icons (line drawings, no picture of the car maker is used).
 
   car/icons/            for the car's 1920x720 screen: tiles 192x141, as large as the stock ones there
-  tests/icons-800x480/  for the emulator's small screen: tiles 120x88
+  car/icons-800x480/    for the small screen (screen=7), and the emulator's: tiles 120x88
 
 Every tile has three pictures, as the car's tile button expects them: NAME, NAME_click, NAME_disable. While a tile is pressed
 the button paints its background in the theme's colour, so the pressed picture stays white in every theme.
@@ -143,7 +143,7 @@ def car_from_above(height):
     return image.resize((width, height), Image.LANCZOS)
 
 
-for folder, w, h, car in ((HERE/'car'/'icons', 192, 141, 472), (HERE/'tests'/'icons-800x480', 120, 88, 315)):
+for folder, w, h, car in ((HERE/'car'/'icons', 192, 141, 472), (HERE/'car'/'icons-800x480', 120, 88, 315)):
     folder.mkdir(parents=True, exist_ok=True)
     total = 0
     for name, path in list(TILES.items())+[('seat_right', TILES['seat_left'])]:

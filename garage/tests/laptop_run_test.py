@@ -20,9 +20,9 @@ PAGES = (('Conn/Internet/qml/InternetHMILib/INTERNET_0006SkinLogic.qml', 'stock 
          ('Vehicle/Multidrive/qml/MULTIDRIVE_0017SkinLogic.qml', 'stock amplify\n', 'PpsApplication', 'ovip-sys-veh-polysensorial-app'))
 MAKER = f'''import hashlib
 PAGES = {PAGES!r}
-def pages_of(car):
+def pages_of(car, massage=False):
     return [(hashlib.md5(text.encode()).hexdigest(), place, None, program, unit) for place, text, program, unit in PAGES]
-def make(old, car="508", valid=10000, tile="vehicle"):
+def make(old, car="508", valid=10000, tile="vehicle", massage=False):
     made, lines = {{}}, []
     for md5, place, _, program, unit in pages_of(car):
         name = place.rsplit("/", 1)[1]
@@ -512,6 +512,12 @@ def part7(nac):
     here, there = nac.top/'garage/car/designs', nac.g/'designs'
     def names():
         return sorted(f.name for f in there.iterdir()) if there.is_dir() else []
+    nac.fresh()
+    nac.say('install')
+    ok('design: all of this PC come with the installation', names(), sorted(f.name for f in here.iterdir()))
+    for f in list(here.iterdir()):                              # the rest of this part looks at one of them
+        if f.name != 'horizon':
+            shutil.rmtree(f)
     nac.fresh()
     code, said = nac.say('design')
     ok('design, no Garage there', (code, 'Garage is not on this NAC' in said and '  horizon' in said), (0, True))

@@ -17,7 +17,9 @@
   rescue on | watch | off | reset | test N      on: Garage off after 2 failed starts of the NAC in a row, all mods too after 3
   rescue undo       switches on again what the recovery has switched off, also when Garage is no longer there
 
-CAR is 508 or e2008. "try" and "install" take a kept version too: .\\garage.cmd 508 try 1.0
+CAR is 508 (508 Hybrid), e2008 or a name of your own for any other car, like 3008 or 208-diesel. Tell it once what drives that car:
+  .\\garage.cmd 3008 new petrol         petrol, diesel, hybrid or electric; with a small screen (7 inches) also 7 behind it
+This makes the folder 3008 with garage.conf on this PC and touches no car. "try" and "install" take a kept version too: .\\garage.cmd 508 try 1.0
 Nothing of Peugeot's is changed: the two pages with the additions are made here from the NAC's own files and only laid over them while
 the NAC runs. The NAC must be the one of the backup (its unique number is compared first).
 """
@@ -48,7 +50,10 @@ RESCUE = '/opt/garage-rescue/rescue.sh'
 HERE_I_AM = 'garage-connected'
 NAC = os.environ.get('NAC_ADDRESS') or '192.168.4.2'             # the board gives the addresses. Each car's key is kept under its own name, the 508's under .2
 FRESH = 14                                                      # days a backup counts as fresh
-DRIVE = {'508': 'hybrid', 'e2008': 'electric'}                  # what drives them, as in car/qml/Car.js
+DRIVE = {'508': 'hybrid', 'e2008': 'electric'}                  # what drives them, as in car/qml/Car.js. Any other car says it itself, in its garage.conf
+KINDS = ('petrol', 'diesel', 'hybrid', 'electric')
+NAME = r'[a-z0-9][a-z0-9-]{0,22}'                               # of a car: a folder on this PC, and a word of garage.conf (24 bytes in reader/garaged.c)
+SISTER = {'electric': ('e2008', '50 kWh battery and 100 kW motor, like the e-208 up to 2023'), 'hybrid': ('508', 'plug-in hybrid with 225 hp and front-wheel drive')}
 LOOK = '.\\garage.cmd {car} status'                               # mods.py uses this file too and says its own command
 
 
@@ -65,7 +70,7 @@ def ssh(car, command, data=b''):
     else:
         own = Path(os.environ.get('SystemRoot', r'C:\Windows'))/'System32/OpenSSH/ssh.exe'
         line = [str(own) if own.exists() else 'ssh']
-    if (WS/car/'.ssh_nac').exists():                              # a key of your own, if the NAC asks for one
+    if (WS/car/'.ssh_nac').exists():                          # a key of its own, if the NAC asks for one
         line += ['-i', str(WS/car/'.ssh_nac')]
     for o in ('ConnectTimeout=15', 'ServerAliveInterval=15', 'ServerAliveCountMax=8', 'StrictHostKeyChecking=accept-new', 'HostKeyAlias='+('192.168.4.2' if car == '508' else 'nac-'+car)):
         line += ['-o', o]
@@ -151,9 +156,9 @@ def ask(text):
 
 
 # ---- what is sent ----
-def settings_file(car):
-    """CAR/garage.conf; made from the template the first time, and lines that a newer version needs are added."""
-    f, template = WS/car/'garage.conf', (APP/'car/garage.conf').read_text(encoding='utf-8').replace('\ncar=508\n', f'\ncar={car}\n')
+def settings_file(car, kind=None):
+    """CAR/garage.conf; made from the template the first time, and lines that a newer version needs are added. kind: what drives a car that Garage does not know by its name"""
+    f, template = WS/car/'garage.conf', (APP/'car/garage.conf').read_text(encoding='utf-8').replace('\ncar=508\n', f'\ncar={car}\n'+(f'powertrain={kind}\n' if kind else ''))
     if not f.exists():
         f.write_text(template, encoding='utf-8', newline='\n')
     have, said, more = {x.split('=')[0] for x in f.read_text(encoding='utf-8').splitlines() if x[:1] != '#'}, [], []
@@ -168,7 +173,11 @@ def settings_file(car):
         f.write_text(f.read_text(encoding='utf-8').rstrip('\n')+'\n'+'\n'.join(more)+'\n', encoding='utf-8', newline='\n')
     # pages and reader take from these two lines what drives the car (car/qml/Car.js): never send those of another car
     said = dict(x.strip().split('=', 1) for x in f.read_text(encoding='utf-8').splitlines() if '=' in x and x[:1] != '#')
-    if said.get('car') != car or (said.get('powertrain') or DRIVE[car]) != DRIVE[car]:
+    if car not in DRIVE:
+        if said.get('car') != car or said.get('powertrain') not in KINDS:
+            stop(f"{f} does not fit the {car}: it says car={said.get('car', '')} and powertrain={said.get('powertrain', '')}.\n"
+                 f"It has to say car={car} and one of powertrain={', '.join(KINDS)}. Nothing was changed on the car.")
+    elif said.get('car') != car or (said.get('powertrain') or DRIVE[car]) != DRIVE[car]:
         stop(f"{f} does not fit the {car}: it says car={said.get('car', '')}"+(f" and powertrain={said['powertrain']}" if said.get('powertrain') else '')+f'.\n'
              f'It has to say car={car}, without a line powertrain=. Nothing was changed on the car.')
     return f
@@ -189,10 +198,15 @@ def version_folder(name=None):
     return base, module
 
 
+def seats(car):
+    """Another car with massage in its front seats (massage=on) gets the second page too, as the 508 does."""
+    return {'massage': True} if car not in DRIVE and setting(car, 'massage') == 'on' else {}
+
+
 def stock_pages(car, make_pages):
     """The NAC's own two pages: from this PC if they were fetched before, else from the NAC."""
     kept, need, old = WS/car/'stock-pages', [], {}
-    for md5, place, *_ in make_pages.pages_of(car):
+    for md5, place, *_ in make_pages.pages_of(car, **seats(car)):
         f = kept/place.rsplit('/', 1)[1]
         if f.exists() and hashlib.md5(f.read_bytes()).hexdigest() == md5:
             old[f.name] = f.read_bytes()
@@ -221,6 +235,8 @@ def stock_pages(car, make_pages):
 def package(car, name=None):
     """Everything that goes to the NAC, as a tar archive with a list of checksums in it."""
     files = {}
+    if name and car not in DRIVE and [int(x) for x in name.split('.') if x.isdigit()] < [2, 3]:
+        stop(f'Garage {name} is from before 2.3, and those versions only know the 508 Hybrid and the e-2008. Nothing was done.')
     base, make_pages = version_folder(name)
     for folder in FOLDERS:
         for f in sorted((base/'car'/folder).iterdir()):
@@ -229,13 +245,13 @@ def package(car, name=None):
                 data = data.replace(b'\r\n', b'\n')
             files[f'{folder}/{f.name}'] = data
     tile = {} if name == '1.0' else {'tile': setting(car, 'tile')}
-    pages, listing, said = make_pages.make(stock_pages(car, make_pages), car, int(os.environ.get('GARAGE_TEST_MARK', 10000)), **tile)
+    pages, listing, said = make_pages.make(stock_pages(car, make_pages), car, int(os.environ.get('GARAGE_TEST_MARK', 10000)), **tile, **seats(car))
     print(('The page: ' if len(pages) == 1 else 'The two pages: ')+'; '.join(said))
     files.update({f'pages/{n}': d for n, d in pages.items()})
     files['pages/pages.txt'] = listing.encode('ascii')
     files['garage.conf'] = settings_file(car).read_bytes().replace(b'\r\n', b'\n')
-    small = os.environ.get('GARAGE_TEST_ICONS')                 # the emulator's screen needs smaller ones
-    if small:
+    small = base/'car/icons-800x480' if setting(car, 'screen') == '7' else None                # the small screen (800 x 480) needs smaller ones
+    if small and small.is_dir():
         files.update({f'icons/{f.name}': f.read_bytes() for f in Path(small).iterdir() if f'icons/{f.name}' in files})
     missing = [n for n in ('bin/garaged', 'run/garage.sh', 'qml/Home.qml', 'icons/garage', 'units/garage.service') if not files.get(n)]
     if missing:
@@ -606,16 +622,42 @@ def data_back(car, there, folder):
         stop('NOT DONE.')
 
 
+def new(car, kind='', screen=''):
+    """A car that Garage does not know by its name: its folder and its garage.conf on this PC. Nothing is sent."""
+    folder, f = WS/car, WS/car/'garage.conf'
+    if kind not in KINDS or screen not in ('', '7', '10'):
+        stop(f'.\\garage.cmd {car} new petrol      (or diesel, hybrid, electric; with a 7 inch screen: new petrol 7)')
+    if car in DRIVE:
+        stop(f'Garage knows the {car} already, no "new" is needed.' if kind == DRIVE[car] else
+             f'"{car}" stands for the {"508 Hybrid" if car == "508" else "e-2008"} here. Take another name for yours: .\\garage.cmd {car.replace("e2008", "2008")}-{kind} new {kind}')
+    if f.exists():
+        stop(f'There is a {car} already: {f}\nWhat drives it stands there in the line powertrain=. Nothing was changed.')
+    if folder.exists() and not (folder/'backup').is_dir() and any(folder.iterdir()):
+        stop(f'{folder} is there already, with other things in it. Take another name. Nothing was changed.')
+    folder.mkdir(parents=True, exist_ok=True)
+    settings_file(car, kind)
+    if screen == '7':
+        f.write_text(f.read_text(encoding='utf-8').replace('\nscreen=10\n', '\nscreen=7\n'), encoding='utf-8', newline='\n')
+    print(f'{car}: {kind}. Its settings: {f}')
+    if kind in SISTER:
+        like, words = SISTER[kind]
+        print(f'If it has the same drive as the {like} ({words}), write like={like} there:\nthen the ' + ('kW, the range by road and the charging times' if kind == 'electric' else 'kW') + ' that were worked out for that one are shown for yours too.')
+    print(('Next:' if backups(car) else f'Next comes the backup, over the board\'s Wi-Fi: {PROBE} {car} backup\nThen:')+f' .\\garage.cmd {car} try')
+    print('Only NAC Wave 4 with firmware 44.07.33.32: on any other the installer stops and changes nothing.')
+
+
 def main():
     args = [a for a in sys.argv[1:] if a != '--yes']
     commands = {'status': lambda c, *a: simple(c, 'status'), 'on': lambda c, *a: simple(c, 'on'), 'once': lambda c, *a: simple(c, 'once'),
                 'off': lambda c, *a: simple(c, 'off', '"from the laptop"'), 'try': try_, 'try-end': lambda c, *a: try_end(c),
-                'install': install, 'back': lambda c, *a: back(c), 'uninstall': uninstall, 'rescue': rescue, 'settings': lambda c, *a: settings(c), 'design': design, 'data': data}
-    if len(args) < 2 or args[0].lower() not in ('508', 'e2008') or args[1].lower() not in commands:
+                'install': install, 'back': lambda c, *a: back(c), 'uninstall': uninstall, 'rescue': rescue, 'settings': lambda c, *a: settings(c), 'design': design, 'data': data, 'new': new}
+    if len(args) < 2 or not re.fullmatch(NAME, args[0].lower()) or args[1].lower() not in commands:
         print(__doc__)
         return 2
     car, what = args[0].lower(), args[1].lower()
-    commands[what](car, *[a.lower() for a in args[2:4 if what in ('rescue', 'design') else 3]])
+    if what != 'new' and car not in DRIVE and not (WS/car/'garage.conf').exists():
+        stop(f'There is no car "{car}" on this PC yet. Say first what drives it, for example: .\\garage.cmd {car} new petrol')
+    commands[what](car, *[a.lower() for a in args[2:4 if what in ('rescue', 'design', 'new') else 3]])
     return 0
 
 

@@ -6,6 +6,26 @@ song from Android Auto. Designs are part of Garage since version 2.0 and **off**
 
 The same landscape is also there within the normal screen: Garage › **Live**. That is a page of Garage, no design, and always there.
 
+**All designs** (the nine after Horizon were made on 29 December 2026; which cars have which: `.\garage.cmd CAR design`)
+
+| Folder | Name | What it looks like |
+|---|---|---|
+| `horizon` | Horizon | One dashboard over the whole screen: your drive as a landscape, battery or tank, range and music |
+| `gti` | GTI 1984 | Black dash, red stripe, orange needles: a hot hatch of the eighties |
+| `digital` | Digital 80s | Glowing green segments and bar graphs, like the first digital dashboards |
+| `chrome` | Chrome | Cream dials, chrome rings and wood, for calm driving |
+| `rally` | Rally | A co-driver's road book: your drive in stages of five minutes |
+| `oxia` | Oxia | A wireframe car with the energy flowing to its wheels, as show cars had it |
+| `orbit` | Orbit | Your battery, or your tank, as a planet, and rings that show how far it takes you |
+| `claws` | Claws | Three light claws on each side: power on the left, battery or tank on the right |
+| `night` | Night | Almost black: only the battery or the tank, the range and the time |
+| `paper` | Paper | A poster of your drive that draws itself, minute by minute. Dark at night |
+
+All ten come with Garage 2.3. In the two cars with a battery, the nine also run on 2.2: `design add` puts them on the NAC without a restart.
+
+**A petrol or diesel car** (needs 2.3) gets the same ten with other contents: the tank instead of the battery, litres instead of kWh. *GTI*, *Digital* and *Chrome* show the engine speed on their dials (up to 7,000 rpm, a diesel up to 5,000),
+*Rally* the litres of each stage, *Horizon* the litres an hour as a landscape. Below 60 °C of coolant they say that the engine is still cold.
+
 **What Horizon shows when**
 
 | When | What |
@@ -44,7 +64,7 @@ A design is a folder in `car\designs`, named with small letters (not `none` or `
 
 | File | What |
 |---|---|
-| `about.json` | `name`, `line` (one sentence for the list), `version`, `cars`: a list out of `petrol`, `hybrid`, `electric` |
+| `about.json` | `name`, `line` (one sentence for the list), `version`, `cars`: a list out of `petrol`, `diesel`, `hybrid`, `electric` |
 | `Main.qml` | the picture. An `Item` with `property var stage: null` |
 | `preview.jpg` | 432 × 162, for the list. Made by `desk.py`, see below |
 | more `.qml`, `.js`, `.png`, `.jpg` | what it needs, up to 4 MB together, no folders in it |
@@ -53,19 +73,20 @@ It gets everything from `stage`:
 
 | `stage.` | What |
 |---|---|
-| `live` | the recorder's values of this second: `kw` (with `about` if it is worked out) or `needle`, `flow`, `speed`, `soc` (or `socabout` until the car has said it: `F.levelText(stage.live)` does both), `per100` (kWh/100 km now), `cell` (about how warm the battery is), `engine`, `temp`, `max`/`min` or `nmax`/`nmin`, `drive` (this drive), `charge` (at a cable), `off` |
+| `live` | the recorder's values of this second: `kw` (with `about` if it is worked out) or `needle`, in a petrol or diesel car `lh` (litres an hour) and `l100` (l/100 km now, above 5 km/h), `flow`, `speed`, `soc` (or `socabout` until the car has said it: `F.levelText(stage.live)` does both), `per100` (kWh/100 km now), `cell` (about how warm the battery is), `engine`, `temp`, `max`/`min` or `nmax`/`nmin`, `drive` (this drive), `charge` (at a cable), `off` |
 | `car` | all values of the car by their number; read them with `F.value(stage.car, 346)` (`import "../../qml/Format.js" as F`) |
-| `drive` | this drive, a column for each minute |
-| `near`, `tick` | the last 15 minutes second by second: `t` (which second of the drive), `used` and `back` (kW, or % of the drive power), `gauge` (heating and climate in %, electric car) or `engine` (1 = the petrol engine ran). `tick` counts up when a second is added |
+| `drive` | this drive, a column for each minute (`drive.m`: the metres of each) |
+| `near`, `tick` | the last 15 minutes second by second: `t` (which second of the drive), `used` and `back` (kW, % of the drive power, or litres an hour: see `unit`), `gauge` (heating and climate in %, electric car) or `engine` (1 = the petrol engine ran). `tick` counts up when a second is added |
 | `before` | the last two drives with their columns |
-| `past` | what your kept drives say, or `null`: `pace`, `reach` (from, to km), `seasons`, `free` (days without petrol), `since` (the battery since the last drive), `charges`, `one` (kWh of 1 %) |
+| `past` | what your kept drives say, or `null`: `pace`, `reach` (from, to km), `seasons`, `free` (days without petrol), `since` (the battery since the last drive), `charges`, `one` (kWh of 1 %), `look.roads` (e-2008: a list of `name`, `on`, `off`: km with the battery as it is now, with heating and climate on and off) |
 | `won` | what one long way of slowing down has just brought, "" after 45 seconds |
 | `plug` | true: switched off with little in the battery and no cable in |
 | `song` | `song`, `artist`, `album`, `secs` while the phone plays music through Android Auto, else `null` |
 | `prices` | your prices, for `F.cost` |
-| `has` | what belongs to this car: `battery`, `engine`, `kind`, `scale` … |
+| `has` | what belongs to this car: `battery`, `engine`, `fuelOnly` (no drive battery at all), `fuel` ("Petrol" or "Diesel"), `kind`, `scale` … |
 | `known`, `silent` | are there values, and if not, the words for it |
 | `kw` | true if the car says real kW |
+| `unit` | of the landscape and of `near`: 0 = %, 1 = kW, 2 = litres an hour |
 | `wide`, `clock` | the whole width or only the middle; the time |
 
 Drawing pieces of Garage that a design may use, with `import "../../qml"`:
@@ -80,6 +101,15 @@ Drawing pieces of Garage that a design may use, with `import "../../qml"`:
 
 `F.powerNow(stage.live, stage.has.scale)` says what the motor does at this moment, in the words and units of Garage's own pages.
 
+**Shared parts of the nine designs** are in `design\shared`. Change them only there, then run `python tools\make_designs.py`: it copies each part into every design that uses it (a
+design must be complete by itself). `make_designs.py pictures` also paints the wood, the chrome ring and the planets again (needs Pillow and numpy).
+
+| Part | What |
+|---|---|
+| `Facts` | every value as finished words or as a share from 0 to 1, with "--" and "≈" already right |
+| `Board` | a picture of 1,920 × 720 that shrinks as a whole when only the middle is free |
+| `Dial`, `Digits`, `Value` | a round dial with a needle, seven-segment numbers, a text that stands on a line |
+
 Rules, checked by `tools\designs.py` before anything goes to a car: it only draws. It reads and sends nothing itself, starts nothing, moves
 nothing all the time (redraw every two seconds, or when a value changes), and uses only what Qt 5.5 knows. A missing value is "--", a
 calculated one has "≈". Garage's own pages keep the car's look; designs are the place for something new.
@@ -89,6 +119,7 @@ To look at it without a car (needs PySide6: `python -m venv X`, `X\Scripts\pip i
 ```
 X\Scripts\python -X utf8 tests\desk\desk.py NAME C:\pictures            seven moments of two recorded drives, and one as an electric car
 X\Scripts\python -X utf8 tests\desk\desk.py NAME preview                makes preview.jpg
+X\Scripts\python -X utf8 tests\desk\gallery.py C:\pictures NAME        twelve moments: driving, winning back, fast charger, before the start, 508, petrol, "plug me in", a petrol car, a cold diesel, an empty tank, no values, without mod 03
 python tools\designs.py                                                 may it go to a car?
 ```
 

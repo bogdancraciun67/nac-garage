@@ -64,11 +64,16 @@ fs.readFileSync(path.join(__dirname, "powertrain.csv"), "utf8").split(/\r?\n/).f
 const has = conf => { const h = Car.of(conf); return Object.keys(h).filter(k => h[k] === true).join(" ") }
 ok("the 508", [has({car: "508"}), Car.of({car: "508"}).name, Car.of({car: "508"}).carline], ["known engine battery both massage", "508 Hybrid", 30])
 ok("the e-2008", [has({car: "e2008"}), Car.of({car: "e2008"}).name, Car.of({car: "e2008"}).carline], ["known battery climate map", "e-2008", 25])
-ok("a petrol car", [has({powertrain: "petrol"}), Car.of({powertrain: "petrol"}).name], ["known engine stopStart", "Petrol"])
+ok("a petrol car", [has({powertrain: "petrol"}), Car.of({powertrain: "petrol"}).name], ["known engine fuelOnly stopStart", "Petrol"])
+ok("a diesel", [has({car: "3008", powertrain: "diesel"}), Car.of({car: "3008", powertrain: "diesel"}).fuel, Car.of({powertrain: "petrol"}).fuel], ["known engine fuelOnly stopStart", "Diesel", "Petrol"])
+ok("names of other cars", [["3008", "petrol"], ["208-diesel", "diesel"], ["e208", "electric"], ["e-208", "electric"], ["508-sw", "diesel"], ["ds7", "hybrid"], ["<b>", "petrol"]].map(x => Car.of({car: x[0], powertrain: x[1]}).name), ["3008 Petrol", "208 Diesel", "e-208", "e-208", "508 SW Diesel", "DS7 Hybrid", "Petrol"])
+ok("a sister car takes over what was worked out, not the pictures and seats", [["e2008", "electric"], ["508", "hybrid"], ["508", "electric"], ["e2008", "petrol"]].map(x => { const c = Car.of({car: "other", powertrain: x[1], like: x[0]}); return [c.map, c.reach > 0, !!c.scale, c.percent, c.carline, c.massage] }),
+    [[true, true, false, 0.45, 0, false], [false, false, true, 0.1, 0, false], [false, false, false, 0, 0, false], [false, false, false, 0, 0, false]])
+ok("massage in another car: only if it is said", ["on", "off", undefined].map(x => Car.of({car: "3008", powertrain: "diesel", massage: x}).massage), [true, false, false])
 ok("another hybrid: no massage, no pictures of this car", [has({powertrain: "hybrid"}), Car.of({powertrain: "hybrid"}).carline], ["known engine battery both", 0])
 ok("nobody knows: nothing at all, also not the 508's massage", [has({car: "508", powertrain: "electric"}), has({}), Car.NOTHING.name], ["", "", "Car not known"])
 // no page may decide it by itself again. (Mods.js and its list ask for the car's name because of the camera mod: equipment, not powertrain.)
-const own = fs.readdirSync(qml).filter(f => /\.(qml|js)$/.test(f) && !["Car.js", "Fields.js", "Mods.js", "ModsList.qml"].includes(f)).filter(f => /e2008|"508"|conf\.car\b|powertrain/.test(fs.readFileSync(path.join(qml, f), "utf8")))
+const own = fs.readdirSync(qml).filter(f => /\.(qml|js)$/.test(f) && !["Car.js", "Fields.js", "Mods.js", "ModsList.qml"].includes(f)).filter(f => /e2008|"508"|conf\.car\b|powertrain/.test(fs.readFileSync(path.join(qml, f), "utf8").replace(/live\.powertrain/g, "")))          // live.powertrain: what the recorder has decided, by the same rule
 ok("only Car.js asks for the car", own, [])
 // an element's id hides a property or function of the same name in the same file, without any message
 const hidden = []
@@ -358,7 +363,20 @@ ok("508: the engine charges, and the engine slows down with the motor", [moment(
         ["\u2248 71 \u00b7 \u221228 kW", "\u2248 70 \u00b7 \u221228 kW", "140 \u00b7 \u221250 %", "20 \u00b7 \u22129 kW"])
     const old = F.byNeedle({column: 60, cup: [40, 40, 0], cdown: [0, 10, 0], cm: [1000, 333.333, 0]})          // 60 and 20 km/h
     ok("its minutes: 40 % at 60 km/h are 20 kW, at 20 km/h half of it", [old.used.map(x => Math.round(x * 3.6 / 60 * 10) / 10), old.back.map(x => Math.round(x * 3.6 / 60 * 10) / 10)], [[20, 10, 0], [0, 3.3, 0]])
-    ok("the pages that show a % of the drive power ask first", ["NowTab.qml", "Course.qml"].map(n => /property bool kw: live\.kw !== undefined \|\| F\.counted\(live\)/.test(fs.readFileSync(path.join(qml, n), "utf8"))), [true, true])
+    ok("the pages that show a % of the drive power ask first", ["NowTab.qml", "Course.qml"].map(n => /property bool kw: (?:!fuel && \()?live\.kw !== undefined \|\| F\.counted\(live\)/.test(fs.readFileSync(path.join(qml, n), "utf8"))), [true, true])
+}
+
+// ---- a petrol or diesel car: litres, no battery
+{
+    const live = {powertrain: "diesel", engine: 1, speed: 80, lh: 4.4, l100: 5.5}
+    const say = x => { const n = F.powerNow({...live, ...x}, null); return [n.value, n.text, n.unit, n.doing, n.more] }
+    ok("on the way", say({}), [4.4, "5.5", "l/100 km", "Driving", "4.4 l/h"])
+    ok("downhill", say({lh: 0, l100: 0}), [0, "0.0", "l/100 km", "Rolling without fuel", ""])
+    ok("standing, engine on and off", [say({speed: 0, lh: 0.7, l100: undefined}), say({speed: 0, engine: 0, lh: 0, l100: undefined})], [[0.7, "0.7", "l/h", "Idling", ""], [0, "0.0", "l/h", "Engine off", ""]])
+    ok("setting off: no digit behind a hundred", say({speed: 6, lh: 9, l100: 150}).slice(0, 3), [9, "150", "l/100 km"])
+    ok("the car does not say its fuel", say({lh: undefined, l100: undefined}).slice(0, 3), [0, "--", ""])
+    ok("average only after a km, and only with litres", [F.litres100({km: 20, litres: 1.3}), F.litres100({km: 0.8, litres: 0.2}), F.litres100({km: 20})], [6.5, undefined, undefined])
+    ok("who is one", ["petrol", "diesel", "hybrid", "electric", "unknown"].map(k => F.fuelOnly({powertrain: k})), [true, true, false, false, false])
 }
 
 // ---- kW from the needle, by hand: 508, Electric 32 kW at 100 %, 77 at 200; Hybrid 81 at 125; a km of range won is 0.18 kWh
@@ -556,6 +574,14 @@ ok("landscape: the change is where it was", [l1.up[mid - 3], l1.up[mid + 3]], [4
 ok("landscape: the engine's part", Land.runs(l1.engine).length === 1 && Land.runs(l1.engine)[0][0] === 0 && Math.abs(Land.runs(l1.engine)[0][1] - mid) <= 2, true)
 const l2 = Land.shape(Near.empty(), {column: 60, up: [10, 20, 30, 40], down: [0, 0, 5, 5], engine: [0, 0, 100, 100]}, 240, 101)
 ok("landscape: no seconds: the minutes, a straight line between them", [l2.up[0], l2.up[100], Math.round(l2.up[Math.round(Land.place(150, 240) * 100)])], [10, 40, 20])
+// a petrol or diesel car: 60 ml in a minute are 3.6 litres an hour
+ok("landscape: litres an hour out of ml", (c => [c.up, c.down])(Land.columnsOf({column: 60, ml: [60, 30], engine: [100, 50]})), [[3.6, 1.8], []])
+{
+    const near = Near.empty()
+    ok("the last minutes in litres an hour", [Near.add(near, {drive: {secs: 5}, lh: 2.4, engine: 1}, 2), Near.add(near, {drive: {secs: 6}, needle: 40}, 2), near.used, near.back], [true, false, [2.4], [0]])
+    ok("the recorder's file only in its own unit", [2, 1, 0].map(u => Near.of({secs: 2, kw: 2, used: [1, 2], back: [0, 0], engine: [1, 1]}, u).t.length), [2, 0, 0])
+    ok("scales: %, kW, litres an hour", [Land.top(0, 60), Land.top(1, 35), Land.top(2, 12), Land.top(2, 500)], [100, 50, 15, 80])
+}
 const c1 = Land.columnsOf({column: 60, used: [100, 500], back: [50, 0], byengine: [0, 100], engine: [0, 100], gauge: [20, 30]})
 ok("landscape: Wh in a minute are kW on average", [c1.side, c1.up.map(Math.round), c1.down.map(Math.round), c1.engine, c1.heat], [60, [6, 30], [3, 6], [0, 1], [20, 30]])
 ok("landscape: nothing there, nothing drawn", [Math.max(...Land.shape(Near.empty(), {}, 500, 50).up), Math.max(...Land.shape(Near.empty(), {}, 0, 50).up)], [0, 0])

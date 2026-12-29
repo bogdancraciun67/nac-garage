@@ -25,7 +25,7 @@ Item {
     readonly property int every: live.barmin || 5                                        // minutes, as set on the car's own page
     readonly property bool waits: known && !counted && !past && d.won !== undefined && d.secs < 60 * every + 100
     readonly property var litres: d.litres !== undefined ? d.litres : d.starts || d.enginesecs > 60 || !has.battery ? undefined : 0      // the engine ran, but the car did not say what it drank
-    readonly property real petrolKwh: (litres || 0) * 8.9                                  // about 8.9 kWh in a litre of petrol
+    readonly property real petrolKwh: (litres || 0) * has.litre                            // about 8.9 kWh in a litre of petrol, 10 in one of diesel
     readonly property real net: F.net(d) || 0
     readonly property string consumption: known ? F.perText(d) : F.NONE
     readonly property real electricKm: (hybrid ? d.ekm : d.km) || 0
@@ -43,8 +43,8 @@ Item {
         x: 40 * u; width: parent.width * 0.5 - 70 * u; height: parent.height
         Big {
             y: 12 * u; size: 124 * u; small: 34 * u
-            name: "Petrol used"; mark: Style.ambiance.color_orange
-            value: tab.known ? F.fixed(tab.d.litres, 1) : F.NONE; unit: "l"
+            name: tab.has.fuel + " used"; mark: Style.ambiance.color_orange
+            value: tab.known && tab.litres !== undefined ? tab.litre(tab.litres) : F.NONE; unit: "l"
         }
         Text1 { y: 186 * u; size: 32 * u; text: !tab.known ? tab.none : tab.litres === undefined ? "" : "about " + F.fixed(tab.petrolKwh, 0) + " kWh of energy" }
         Rectangle { y: 282 * u; width: parent.width; height: Math.max(1, ScreenInfo.dpiPx(1)); color: Style.ambiance.color_3 }

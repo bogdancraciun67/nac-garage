@@ -99,9 +99,21 @@ function driving(live, scale) {
     var a = line[i - 1], b = line[i]
     return a[1] + (b[1] - a[1]) * (n - a[0]) / (b[0] - a[0])
 }
+// A car without a drive battery (the recorder says so): then "now" is what the engine drinks. l/100 km while it drives, l/h while it stands; the marker in the landscape is l/h.
+function fuelOnly(live) { return live.powertrain === "petrol" || live.powertrain === "diesel" }
+function fuelNow(live) {
+    var lh = live.lh, moves = live.speed > 5, runs = live.engine === 1, per = moves && live.l100 !== undefined
+    return {
+        value: lh || 0, about: undefined, unit: lh === undefined ? "" : per ? "l/100 km" : "l/h", text: lh === undefined ? NONE : fixed(per ? live.l100 : lh, per && live.l100 >= 99.95 ? 0 : 1),
+        doing: !runs ? (live.speed > 0 ? "Rolling, engine off" : "Engine off") : moves ? (lh < 0.15 ? "Rolling without fuel" : "Driving") : live.speed > 0 ? "Driving slowly" : "Idling",
+        more: per && lh > 0 ? fixed(lh, 1) + " l/h" : ""
+    }
+}
+function litres100(d) { return d.km > 1 && d.litres !== undefined ? 100 * d.litres / d.km : undefined }
 // What drives the car at this moment, for Horizon and the page "Live": {value: for the marker in the landscape, text: the number with its sign, unit, doing: in words, more: what stands
 // behind the words}. In kW if it is known, else the needle's %.
 function powerNow(live, scale) {
+    if (fuelOnly(live)) return fuelNow(live)
     if (live.kw === undefined && counted(live)) return {value: 0, about: undefined, unit: "kW", text: NONE, doing: live.plug ? "At the cable" : "Standing", more: ""}
     var kw_ = live.kw !== undefined, x = (kw_ ? live.kw : live.needle) || 0, out = kw_ ? undefined : driving(live, scale), engine = live.engine === 1, moves = live.speed > 0
     return {

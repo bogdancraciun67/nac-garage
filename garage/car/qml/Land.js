@@ -8,6 +8,8 @@ function place(secs, last) { return 1 - Math.pow(Math.max(0, Math.min(1, secs / 
 function columnsOf(drive) {                       // {side, up, down, engine, heat}: values of the middle of each column. kW from Wh, or % on average; heat: always % of the car's gauge
     var list = function(now, kept) { return now && now.length ? now : kept && kept.length ? kept : [] }              // of this drive, or of a kept one (Format.js, drives)
     var used = list(drive.used, drive.cused), side = drive.column || 60, kw = used.length > 0, k = kw ? 3.6 / side : 1
+    if (!kw && !list(drive.up, drive.cup).length && list(drive.ml, drive.cml).length)        // no battery: litres an hour out of the ml of each column
+        return {side: side, up: list(drive.ml, drive.cml).map(function(x) { return x * 3.6 / side }), down: [], engine: (drive.engine || []).map(function(x) { return x / 100 }), heat: []}
     var up = kw ? used : list(drive.up, drive.cup), down = kw ? list(drive.back, drive.cback) : list(drive.down, drive.cdown), own = kw ? list(drive.byengine, drive.cbyengine) : []
     return {side: side, up: up.map(function(x) { return x * k }), down: down.map(function(x, i) { return (x + (own[i] || 0)) * k }), engine: (drive.engine || []).map(function(x) { return x / 100 }), heat: list(drive.gauge && drive.gauge.length ? drive.gauge : [], drive.cgauge)}
 }
@@ -52,9 +54,9 @@ function smooth(list, reach) {                    // round tops instead of teeth
     }
     return out
 }
-var STEPS = {kw: [10, 20, 30, 50, 75, 100], percent: [50, 100, 150, 200]}
-function top(kw, highest) {                       // of the scale: it holds everything that is drawn
-    var s = kw ? STEPS.kw : STEPS.percent
+var STEPS = [[50, 100, 150, 200], [10, 20, 30, 50, 75, 100], [5, 10, 15, 20, 30, 40, 60, 80]]                  // %, kW, l/h
+function top(unit, highest) {                     // of the scale: it holds everything that is drawn
+    var s = STEPS[Number(unit)]
     for (var i = 0; i < s.length; i++) if (highest <= s[i]) return s[i]
     return s[s.length - 1]
 }

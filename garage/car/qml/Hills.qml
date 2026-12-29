@@ -15,23 +15,26 @@ Canvas {
     readonly property int n: Math.max(2, Math.floor(width / 3) + 1)                      // one value for three pixels
     readonly property var live: course ? course.live : ({})
     readonly property bool kw: !!course && course.kw
+    readonly property int unit: course ? course.unit : 0           // 0 %, 1 kW, 2 l/h (a car without a drive battery: all of it is the engine's)
+    readonly property real power: (unit === 2 ? live.lh : kw ? live.kw : live.needle) || 0
     property var land: null                       // what is drawn: {up, down, engine, heat}
-    property real full: kw ? 10 : 50              // the scale's top; grows with the drive and never shrinks during it
+    property real full: [50, 10, 5][unit]              // the scale's top; grows with the drive and never shrinks during it
     property real length: 0                       // of the drive in seconds, as drawn
     property int since: 0
-    readonly property color used: Style.ambiance.color_power
+    property int drawn: -1                        // the unit of what is drawn
+    readonly property color used: unit === 2 ? petrol : Style.ambiance.color_power
     readonly property color back: Style.ambiance.color_charge
     readonly property color petrol: Style.ambiance.color_orange
     height: zero + below
 
     function measure() {
-        if (!course || !live.drive) return
+        if (!course || !live || !live.drive) return
         var now = live.drive.secs, l = Land.shape(course.near, course.drive, now, n)
         l.up = Land.smooth(l.up, 5); l.down = Land.smooth(l.down, 5)
-        var highest = Math.max.apply(null, l.up.concat(l.down, [Math.abs((kw ? live.kw : live.needle) || 0)]))
-        if (now < length) full = 0                // another drive has begun
-        full = Math.max(full, Land.top(kw, highest))
-        length = now
+        var highest = Math.max.apply(null, l.up.concat(l.down, [Math.abs(power)]))
+        if (now < length || unit !== drawn) full = 0                // another drive has begun
+        full = Math.max(full, Land.top(unit, highest))
+        length = now; drawn = unit
         land = l
         requestPaint()
         since = 0

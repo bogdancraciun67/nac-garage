@@ -1,4 +1,8 @@
 # Everything about your own car stays on your PC: backups hold passwords and the identity of the car.
+/*/backup/
+/*/garage.conf
+/*/garage-data/
+/*/garage-log.txt
 /508/
 /e2008/
 *.tar

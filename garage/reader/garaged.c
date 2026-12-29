@@ -75,9 +75,10 @@ enum { COLUMNS = 600, TRACK = 2200, BARS = 6, MODES = 16, KEPT = 288 };      /* 
 
 /* ---- settings ---- */
 static const char *device = "/dev/vuc_spy", *run_dir = "/tmp/garage", *data_dir = "/opt/garage/data", *config = "/opt/garage/garage.conf";
-enum { UNKNOWN, PETROL, HYBRID, ELECTRIC };
-static const char *const KIND[] = {"unknown", "petrol", "hybrid", "electric"};
-static char car[12], said[12];     /* car= and powertrain= of garage.conf */
+enum { UNKNOWN, PETROL, HYBRID, ELECTRIC, DIESEL };
+static const char *const KIND[] = {"unknown", "petrol", "hybrid", "electric", "diesel"};
+static char car[24], said[12];     /* car= and powertrain= of garage.conf */
+static char like[24];              /* like=508 or like=e2008: a car with the same battery and motor, so what was found out about that one counts here too. After powertrain(): the car itself, if it is one of these two; empty = none */
 static int kind = UNKNOWN;         /* what drives this car; only powertrain() decides it */
 static int sign_set = 0;           /* power_plus=using (1), charging (-1), auto (0) */
 static double stand_min = 10;      /* a drive ends after standing this long */
@@ -296,11 +297,22 @@ static void close_bar(double at, double km_at) {                 /* at: seconds 
 
 /* The same rule as in the pages (car/qml/Car.js, tests/powertrain.csv). Unknown: everything is counted, so that nothing is lost, and
    the pages show nothing that depends on it. */
+static int model_kind(const char *name) { return !strcmp(name, "508") ? HYBRID : !strcmp(name, "e2008") ? ELECTRIC : UNKNOWN; }
 static int powertrain(void) {
-    int by_name = !strcmp(car, "508") ? HYBRID : !strcmp(car, "e2008") ? ELECTRIC : UNKNOWN, k = UNKNOWN;
-    if (!*said) return by_name;
-    for (int i = PETROL; i <= ELECTRIC; i++) if (!strcmp(said, KIND[i])) k = i;
-    return by_name == UNKNOWN || by_name == k ? k : UNKNOWN;     /* two answers that do not fit: none */
+    int by_name = model_kind(car), k = UNKNOWN;
+    if (*said) for (int i = PETROL; i <= DIESEL; i++) if (!strcmp(said, KIND[i])) k = i;
+    if (!*said) k = by_name;
+    if (by_name != UNKNOWN && by_name != k) k = UNKNOWN;         /* two answers that do not fit: none */
+    if (by_name != UNKNOWN) snprintf(like, sizeof like, "%s", car);
+    if (k == UNKNOWN || model_kind(like) != k) *like = 0;        /* another kind of drive is not like it */
+    return k;
+}
+static int fuel_only(void) { return kind == PETROL || kind == DIESEL; }                       /* no drive battery */
+static int of_battery(int f) {                                   /* messages of the drive battery. A car without one may send them all the same, with nothing in them */
+    static const int those[] = {F_KW, F_NEEDLE, F_SHARE, F_CHARGE, F_AUX, F_PLUG, F_WON, F_LEFT, F_RANGE, F_AVERAGE, F_SOC, F_MOTOR, F_MOTOR2,
+                                F_USED1, F_USED2, F_USED3, F_USED4, F_USED5, F_USED6, F_BACK1, F_BACK2, F_BACK3, F_BACK4, F_BACK5, F_BACK6};
+    for (size_t i = 0; i < sizeof those / sizeof *those; i++) if (f == those[i]) return 1;
+    return 0;
 }
 static double gauge(void);
 static void energy_step(struct column *c, double dt, double step);
@@ -314,7 +326,7 @@ static int plug_due;                                             /* the five min
 /* ---- time passes, with the values as they were ---- */
 static int engine_runs(void) {
     if (kind == ELECTRIC) return 0;
-    if (seen[F_RPM]) return num(F_RPM, 0) * 0.125 > 400;
+    if (known(F_RPM) || !known(F_RPM2)) { if (seen[F_RPM]) return num(F_RPM, 0) * 0.125 > 400; }          /* which of the two a car fills in differs */
     if (seen[F_RPM2]) return num(F_RPM2, 0) * 0.125 > 400;
     return seen[F_ENGINE] && (val[F_ENGINE] == 1 || val[F_ENGINE] == 2);
 }
@@ -442,6 +454,7 @@ static struct tm *here(time_t t) {                               /* the time on 
 static void plug_now(void) { plug.then[0] = plug.tail[0]; plug.then[1] = plug.tail[1]; }
 #include "moments.h"
 #include "cell.h"
+static double petrol_now(double t);
 #include "near.h"
 static int sporting;                                             /* the page "Sport" is open */
 
@@ -458,7 +471,7 @@ static void message(double t, int id, const unsigned char *data, int size) {
         int right = 8 * size - FIELD[f].start - FIELD[f].bits;
         if (right < 0) continue;                                 /* this message is too short for it */
         unsigned long long x = whole >> right & ((1ULL << FIELD[f].bits) - 1);
-        if (seen[f] && x == val[f]) continue;
+        if ((seen[f] && x == val[f]) || (fuel_only() && of_battery(f))) continue;
         val[f] = x; seen[f] = 1; fresh = 1;
         if (f == F_SPEED && (acc_t < 0 || t - acc_t >= 0.5)) {   /* sent only when it changes: the time between is known */
             acc = acc_t < 0 || t - acc_t > 5 ? 0 : (speed() - acc_v) / (t - acc_t);
@@ -546,11 +559,13 @@ static struct result results(void) {
 }
 static double petrol_now(double t) {                             /* litres an hour over the last seconds, -1 = not known */
     int k = ml_n - 1;
+    double end = ml_n && t - ml_t[k] < 2.5 ? ml_t[k] : t;       /* from one step of the counter to another: what comes after the last one is not there yet */
     if (kind == ELECTRIC || !seen_petrol) return -1;
     if (!engine_runs()) return 0;
     while (k > 0 && t - ml_t[k] < 5) k--;
-    if (ml_n < 2 || t - ml_t[k] < 1 || t - ml_t[k] > 20) return -1;
-    return (d.ml - ml_v[k]) / (t - ml_t[k]) * 3.6;
+    if (ml_n > 1 && t - ml_t[ml_n - 1] > 5 && speed() > 5) return 0;                       /* it rolls: the engine turns, but gets nothing */
+    if (ml_n < 2 || end - ml_t[k] < 0.9 || t - ml_t[k] > 20) return -1;
+    return (d.ml - ml_v[k]) / (end - ml_t[k]) * 3.6;
 }
 static void live(double t, int on_line) {
     struct result r = results();
@@ -934,13 +949,14 @@ static void second(double t) {                                   /* what the dri
 static void settings(void) {
     char line[200];
     FILE *f = fopen(config, "rb");
-    car[0] = said[0] = 0; may_ask = 1;
+    car[0] = said[0] = like[0] = 0; may_ask = 1;
     while (f && fgets(line, sizeof line, f)) {
         char *e = strchr(line, '=');
         if (line[0] == '#' || !e) continue;
         *e++ = 0;
         for (size_t n = strlen(e); n && strchr(" \t\r\n", e[n - 1]); ) e[--n] = 0;      /* a blank behind it does not count */
-        if (!strcmp(line, "car")) snprintf(car, sizeof car, "%.11s", e);
+        if (!strcmp(line, "car")) snprintf(car, sizeof car, "%.23s", e);
+        if (!strcmp(line, "like")) snprintf(like, sizeof like, "%.23s", e);
         if (!strcmp(line, "powertrain")) snprintf(said, sizeof said, "%.11s", e);
         if (!strcmp(line, "power_plus")) sign_set = !strcmp(e, "using") ? 1 : !strcmp(e, "charging") ? -1 : 0;
         if (!strcmp(line, "ask")) may_ask = strcmp(e, "off") != 0;

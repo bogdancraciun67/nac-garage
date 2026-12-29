@@ -24,7 +24,7 @@ Page {
         initialIndex: 0
         tabs: [
             Tab { name: "Consumption"; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: FlowTab { course: track; has: page.has; past: page.garage ? page.garage.past : null; prices: page.garage ? page.garage.prices : []; car: page.reader ? page.reader.car : ({}); silent: page.reader ? page.reader.silent : "" } },
-            Tab { name: "Charging"; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: PowerTab { live: page.reader ? page.reader.live : ({}); car: page.reader ? page.reader.car : ({}); has: page.has; past: page.garage ? page.garage.past : null } }
+            Tab { name: "Charging"; showTabButton: page.has.battery; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: PowerTab { live: page.reader ? page.reader.live : ({}); car: page.reader ? page.reader.car : ({}); has: page.has; past: page.garage ? page.garage.past : null } }
         ]
     }
 }

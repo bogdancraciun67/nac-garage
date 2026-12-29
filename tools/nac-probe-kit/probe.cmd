@@ -1,6 +1,7 @@
 @echo off
 rem ============================================================================
-rem probe.cmd CAR backup      CAR is 508 or e2008
+rem probe.cmd CAR backup      CAR is 508, e2008, or the name you gave your car
+rem                           (garage.cmd NAME new petrol, diesel, hybrid or electric)
 rem
 rem Copies the NAC's settings (/etc, /opt without the voice data, /Data/mnt-wt) to
 rem CAR\backup on this PC. It only reads; nothing is written on the NAC.
@@ -12,7 +13,15 @@ for %%I in ("%~dp0..\..") do set "WS=%%~fI"
 set "CAR="
 if /i "%~1"=="508" set "CAR=508"
 if /i "%~1"=="e2008" set "CAR=e2008"
-if not defined CAR goto usage
+if defined CAR goto known
+rem Any other name: small letters, digits and "-", and garage.cmd has made its folder already.
+echo "%~1"| "%SystemRoot%\System32\findstr.exe" /r /c:"^.[a-z0-9][a-z0-9-]*.$" >nul || goto usage
+if not exist "%WS%\%~1\garage.conf" (
+  echo There is no car "%~1" on this PC yet. Say first what drives it, in the folder garage: .\garage.cmd %~1 new petrol
+  exit /b 2
+)
+set "CAR=%~1"
+:known
 if /i not "%~2"=="backup" goto usage
 
 rem The Windows programs, not the ones of Git Bash: they read the key file's rights the Windows way.
@@ -59,5 +68,5 @@ del "%FILE%" "%FILE%.list.txt" 2>nul
 exit /b 1
 
 :usage
-echo probe.cmd 508 backup      or      probe.cmd e2008 backup
+echo probe.cmd 508 backup      or      probe.cmd e2008 backup      or the name of your car, in small letters
 exit /b 2

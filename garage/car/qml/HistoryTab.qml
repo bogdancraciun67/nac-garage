@@ -161,7 +161,7 @@ Item {
         x: 40 * u; y: 408 * u
         property var items: (tab.has.battery ? [[F.least(tab.total, 1) + F.fixed(tab.total.back, tab.total.back < 10 ? 1 : 0), "kWh", "Won back", Style.ambiance.color_charge],
                              [F.least(tab.total, 0) + F.fixed(F.net(tab.total), 0), "kWh", "Battery", Style.ambiance.color_power]] : []).concat(
-            tab.has.engine ? [[F.fixed(tab.total.litres, 1), "l", "Petrol", Style.ambiance.color_orange]] : []).concat(
+            tab.has.engine ? [[F.fixed(tab.total.litres, 1), "l", tab.has.fuel, Style.ambiance.color_orange]] : []).concat(
             [[F.fixed(tab.total.km, 0), "km", "Distance", "transparent"]]).concat(
             tab.hybrid ? [[F.fixed(F.electric(tab.total), 0), "% \u00b7 " + F.fixed(tab.total.ekm, 0) + " km", "Electric", "transparent"]]
                        : [[tab.has.battery ? (F.per100(tab.total) === undefined ? "" : F.least(tab.total, 0)) + F.fixed(F.per100(tab.total), 1) : tab.total.km > 1 ? F.fixed(100 * tab.total.litres / tab.total.km, 1) : F.NONE, tab.has.battery ? "kWh/100 km" : "l/100 km", "Average", "transparent"]]).concat(

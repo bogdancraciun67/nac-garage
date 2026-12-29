@@ -115,7 +115,7 @@ Page {
             }
             SettingsLine {
                 visible: page.has.engine
-                u: page.u; name: "Petrol"; note: tab.sign + " for one litre"
+                u: page.u; name: page.has.fuel; note: tab.sign + " for one litre"
                 Stepper {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 700 * u; u: page.u
                     from: tab.scale_.litre[0]; to: tab.scale_.litre[1]; step: 0.01; digits: 2
@@ -161,7 +161,7 @@ Page {
                 }
             }
             SettingsLine {
-                visible: page.has.battery
+                visible: page.has.known
                 u: page.u; name: "Garage opens with"; note: "what you see first"
                 Choice {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
@@ -181,7 +181,7 @@ Page {
             }
         }
         Text1 {
-            x: 25 * u; y: (11 + 108 * (1 + (page.has.battery ? 2 : 0))) * u; width: parent.width - 50 * u
+            x: 25 * u; y: (11 + 108 * (1 + (page.has.battery ? 1 : 0) + (page.has.known ? 1 : 0))) * u; width: parent.width - 50 * u
             size: 27 * u
             elide: Text.ElideRight
             color: tab.good ? Style.ambiance.color_info : Style.ambiance.color_orange

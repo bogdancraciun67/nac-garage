@@ -63,6 +63,44 @@ with tempfile.TemporaryDirectory() as folder:
             ok(f'{car}, {name}', (code, bool(sent), f'does not fit the {car}' in said), (0, True, False) if good else (1, False, True))
         conf.unlink()
 
+    # ---- any other car: a name of its own, and what drives it
+    code, said, sent = run(ws, '3008', 'status')
+    ok('a car nobody has told of', (code, sent, '3008 new petrol' in said), (1, '', True))
+    for kind in ('petrol', 'diesel', 'hybrid', 'electric'):
+        name = f'208-{kind}'
+        code, said, sent = run(ws, name, 'new', kind)
+        text = (ws/name/'garage.conf').read_text(encoding='utf-8')
+        lines = [x for x in text.splitlines() if x[:1] != '#']
+        ok(f'new {kind}', (code, sent, lines[:2], 'screen=10' in lines, 'like=' in lines, 'like=' in said, 'probe.cmd' in said), (0, '', [f'car={name}', f'powertrain={kind}'], True, True, kind in ('hybrid', 'electric'), True))
+        code, said, sent = run(ws, name, 'new', 'petrol')
+        ok(f'{kind}, twice', (code, (ws/name/'garage.conf').read_text(encoding='utf-8') == text), (1, True))
+        code, said, sent = run(ws, name, 'settings')
+        ok(f'{kind}, no backup yet: nothing is sent', (code, sent, 'There is no backup' in said), (1, '', True))
+        code, said, sent = run(ws, name, 'install')
+        ok(f'{kind}, install without a backup', (code, sent), (1, ''))
+        (ws/name/'backup').mkdir()
+        with tarfile.open(ws/name/'backup/nac-backup-20260101-000000.tar', 'w') as tar:
+            tar.add(ws/'mark', 'Data/mnt-wt/wifi/node/mac.txt')
+        code, said, sent = run(ws, name, 'settings')
+        ok(f'{kind}, sent', (code, f'\ncar={name}\npowertrain={kind}\n' in sent), (0, True))
+        for line in ('car=508', 'car=', 'powertrain=', 'powertrain=gas'):
+            (ws/name/'garage.conf').write_text(text.replace({'c': f'\ncar={name}\n', 'p': f'\npowertrain={kind}\n'}[line[0]], f'\n{line}\n'), encoding='utf-8')
+            code, said, sent = run(ws, name, 'settings')
+            ok(f'{kind}, {line}', (code, sent, f'does not fit the {name}' in said), (1, '', True))
+        (ws/name/'garage.conf').write_text(text, encoding='utf-8')
+        code, said, sent = run(ws, name, 'install', '2.2')
+        ok(f'{kind}, a version that does not know it', (code, sent, 'before 2.3' in said), (1, '', True))
+    code, said, sent = run(ws, '208', 'new', 'petrol', '7')
+    ok('the small screen', (code, '\nscreen=7\n' in (ws/'208/garage.conf').read_text(encoding='utf-8')), (0, True))
+    (ws/'photos').mkdir()
+    (ws/'photos/x.txt').write_text('x')
+    for words in (('508', 'new', 'diesel'), ('e2008', 'new', 'petrol'), ('508', 'new', 'hybrid'), ('2008', 'new'), ('2008', 'new', 'gas'), ('2008', 'new', 'petrol', '12'), ('photos', 'new', 'petrol')):
+        before = sorted(f.as_posix() for f in ws.rglob('*'))
+        code, said, sent = run(ws, *words)
+        ok(f'{words} is refused', (code, sent, sorted(f.as_posix() for f in ws.rglob('*') if f.name != 'sent.log') == [f for f in before if not f.endswith('sent.log')]), (1, '', True))
+    for name in ('../x', 'a b', '-x', 'x'*24, '3008;reboot', 'c:'):
+        ok(f'{name!r} is no name', (run(ws, name, 'new', 'petrol')[0], (ws/name).exists() if name not in ('c:', '../x') else False), (2, False))
+
     # ---- the recovery
     for words, reached in ((('rescue',), ('rescue.sh acted; sh /opt/garage-rescue/rescue.sh status',)), (('rescue', 'watch'), ('rescue.sh mode watch',)), (('rescue', 'ON'), ('rescue.sh mode on',)),
                            (('rescue', 'test', '3'), ('rescue.sh test 3',)), (('rescue', 'reset'), ('rescue.sh reset',))):
@@ -80,6 +118,11 @@ for f in sorted((HERE.parent/'versions').iterdir()):
     base, maker = garage.version_folder(f.name)
     ok(f'kept version {f.name}', ((base/'VERSION').read_text().strip().startswith(f.name), callable(maker.make), callable(maker.pages_of), [n for n in garage.FOLDERS if not (base/'car'/n).is_dir()], (base/'car/bin/garaged').read_bytes()[:4] == b'\x7fELF'),
        (True, True, True, [], True))
+    for car, how, count in (('508', {}, 2), ('e2008', {}, 1)) + ((('3008', {}, 1), ('3008', {'massage': True}, 2)) if f.name >= '2.3' else ()):
+        ok(f'kept version {f.name}, pages of the {car} {how}', len(maker.pages_of(car, **how)), count if f.name != '1.0' else len(maker.pages_of(car)))
+now_ = garage.version_folder()[1]
+ok('pages of each car', [len(now_.pages_of(c, **h)) for c, h in (('508', {}), ('e2008', {}), ('3008', {}), ('3008', {'massage': True}))], [2, 1, 1, 2])
+ok('a small picture for each picture', {f.name for f in (HERE.parent/'car/icons-800x480').iterdir()}, {f.name for f in (HERE.parent/'car/icons').iterdir()})
 ok('the present version is none of them', (HERE.parent/'versions'/(HERE.parent/'VERSION').read_text().strip()).exists(), False)
 
 # ---- what a design may not be (tools/designs.py)

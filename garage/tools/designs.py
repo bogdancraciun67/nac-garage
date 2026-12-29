@@ -13,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]/'car/designs'
 GARAGE = HERE.parent/'qml'
-KINDS = {'petrol', 'hybrid', 'electric'}
+KINDS = {'petrol', 'diesel', 'hybrid', 'electric'}
 MOST, AREA = 4*1024*1024, 1920*720*3//2                # bytes of a design; dots of one picture (each takes four bytes of the NAC's memory)
 TAKEN = 'anchors|antialiasing|baseline|baselineOffset|bottom|children|childrenRect|clip|data|enabled|focus|height|horizontalCenter|implicitHeight|implicitWidth|layer|left|opacity|parent|resources|right|rotation|scale|smooth|state|states|top|transform|transitions|verticalCenter|visible|width|x|y|z'
 OWN = {'Big', 'Cell', 'ChargeCurve', 'Hills', 'Named', 'PowerMap', 'Strip', 'Text1'}               # Garage's own building blocks that only draw (tests/laptop_test.py looks at each). All others read, write or ask for something

@@ -15,7 +15,7 @@ Item {
     property bool read: false
     property bool looked: false
     property var now: new Date()
-    readonly property var heads: !has.battery ? [["Drive", 0], ["km", 0.42], ["Petrol, l", 0.62], ["l/100 km", 0.8], ["km/h", 1]] :
+    readonly property var heads: !has.battery ? [["Drive", 0], ["km", 0.42], [has.fuel + ", l", 0.62], ["l/100 km", 0.8], ["km/h", 1]] :
                                  has.both ? [["Drive", 0], ["km", 0.375], ["Won back, kWh", 0.585], ["Battery, kWh", 0.755], ["Petrol, l", 0.875], ["Electric", 1]] :
                                           [["Drive", 0], ["km", 0.42], ["Won back, kWh", 0.64], ["Used, kWh", 0.83], ["Per 100 km", 1]]
     function cells(d) {

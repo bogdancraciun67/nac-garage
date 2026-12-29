@@ -14,9 +14,10 @@ Item {
     readonly property var ways: past && past.ready ? T.regular(past.drives) : []
     property int chosen: 0
     readonly property var way: ways[Math.min(chosen, ways.length - 1)]
-    readonly property var told: way ? T.usualOf(way) : undefined                           // {last, usual: {per, secs, temp, n, near}, best, points}
+    readonly property var told: way ? T.usualOf(way, has.fuelOnly) : undefined                           // {last, usual: {per, secs, temp, n, near}, best, points}
     readonly property color soft: Style.ambiance.color_info
-    readonly property color blue: Style.ambiance.color_power
+    readonly property color blue: has.fuelOnly ? Style.ambiance.color_orange : Style.ambiance.color_power
+    readonly property string unit: has.fuelOnly ? "l/100 km" : "kWh/100 km"
 
     Text1 {
         visible: !tab.way
@@ -52,7 +53,7 @@ Item {
             places: [0, 0.68, 1]
             head: ["", "Usual", "Last"]
             rows: !tab.told ? [] : [
-                ["kWh/100 km", tab.told.usual.per, tab.told.last.per, 1, ""], ["Time", tab.told.usual.secs, tab.told.last.secs, -1, ""], ["Outside", tab.told.usual.temp, tab.told.last.temp, 0, "\u00b0C"]
+                [tab.unit, tab.told.usual.per, tab.told.last.per, 1, ""], ["Time", tab.told.usual.secs, tab.told.last.secs, -1, ""], ["Outside", tab.told.usual.temp, tab.told.last.temp, 0, "\u00b0C"]
             ].map(function(r) { return [r[0]].concat(r.slice(1, 3).map(function(x) { return r[3] < 0 ? F.time(x) : F.unit(x, r[3], r[4]) })) })
         }
         Text1 {
@@ -76,6 +77,6 @@ Item {
                 }
             }
         }
-        Text1 { visible: plot.visible; y: 490 * u; size: 25 * u; color: tab.soft; text: "kWh/100 km of the last " + plot.points.length + " times" + (tab.has.both ? " without petrol" : "") }
+        Text1 { visible: plot.visible; y: 490 * u; size: 25 * u; color: tab.soft; text: tab.unit + " of the last " + plot.points.length + " times" + (tab.has.both ? " without petrol" : "") }
     }
 }

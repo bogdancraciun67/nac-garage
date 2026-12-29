@@ -191,6 +191,7 @@ cut_judge() {   # STEP HOW: the next start is the one that acts
     every "step $1" 0 1 $2
 }
 part20() { cut_judge 2 power; }; part21() { cut_judge 2 fails; }; part22() { cut_judge 3 power; }; part23() { cut_judge 3 fails; }
+declare -F "part$1" >/dev/null || { rm -rf "${top:?}"; echo "there is no part $1"; exit 2; }
 part$1
 rm -rf "${top:?}"
 echo "recovery, part $1: $n checks, $([ $bad = 0 ] && echo ALL PASSED || echo "$bad FAILED")"; [ $bad = 0 ]

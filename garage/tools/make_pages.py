@@ -7,7 +7,7 @@
 Only lines are added, nothing of Peugeot's is changed or removed. Any other stock file than the one of firmware 44.07.33.32 is
 refused (checksum). The project itself holds no Peugeot file: the pages are made on the PC from the files of the same NAC.
 OUT-FOLDER also gets pages.txt, one line per page, for the start script:
-"<md5 stock> <md5 changed> <place> <file> <program> <unit>". CAR e2008 leaves the Amplify page out (no massage seats there).
+"<md5 stock> <md5 changed> <place> <file> <program> <unit>". Only the 508, or a car with massage=on, gets the Amplify page: the others have no massage seats.
 """
 import difflib
 import hashlib
@@ -104,17 +104,17 @@ PAGES = (('0a06510926c00a3d4c36e57f58a03e47', 'Conn/Internet/qml/InternetHMILib/
           'PpsApplication', 'ovip-sys-veh-polysensorial-app'))
 
 
-def pages_of(car):
-    return PAGES[:1] if car == 'e2008' else PAGES
+def pages_of(car, massage=False):
+    return PAGES if car == '508' or massage else PAGES[:1]
 
 
-def make(old, car='508', valid=10000, tile='vehicle'):
+def make(old, car='508', valid=10000, tile='vehicle', massage=False):
     """old = {file name: bytes of the NAC's own page}. Returns ({file name: bytes}, text of pages.txt, [what was added])."""
     made, lines, said = {}, [], []
     tile = tile or 'vehicle'
     if tile not in LAST_TILE:
         raise SystemExit(f'tile={tile}: it can be vehicle or connectivity, nothing written')
-    for md5, place, change, program, unit in pages_of(car):
+    for md5, place, change, program, unit in pages_of(car, massage):
         name = place.rsplit('/', 1)[1]
         if hashlib.md5(old[name]).hexdigest() != md5:
             raise SystemExit(f'{name}: not the file of firmware 44.07.33.32, nothing written')

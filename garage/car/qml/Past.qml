@@ -15,6 +15,7 @@ Item {
     property bool ready: false
     readonly property var live: reader ? reader.live : ({})
     readonly property bool battery: !!has && has.battery
+    readonly property bool wanted: !!has && has.known
     readonly property real start: has && has.reach ? has.reach : 0
     property var habit                            // Reach.js: what the kept drives say of your way of driving, and
     property var look                             // how far the battery goes on each kind of road. Only for the car whose numbers are known
@@ -29,18 +30,18 @@ Item {
     readonly property var whole: ready && recorded ? drives.filter(function(d) { return d.start >= past.from }) : []         // without a hole up to now
     readonly property var kept: !!has && has.both ? T.petrolFree(whole, now) : undefined
     readonly property var free: T.freeNow(kept, live)                                      // days without petrol
-    readonly property var since: T.sinceLast(whole, live, now)                              // what came into the battery since the last drive
+    readonly property var since: !battery ? undefined : T.sinceLast(whole, live, now)                              // what came into the battery since the last drive
     readonly property real one: !battery ? 0 : has.both ? has.percent : T.onePercent(drives, has.percent)             // kWh in 1 % of the battery. The 508's is from its battery's own computer (Diagbox): what goes in is a little more than what comes out while driving
 
     function begin() {
-        if (!reader || !battery) return
+        if (!reader || !wanted) return
         drives = []; ready = false; now = new Date()
         reader.read("/opt/garage/data/settings.txt", function(text) { if (!past) return; var m = /(?:^|\n)from=(\d+)/.exec(text); past.from = m ? Number(m[1]) : 0 })
         reader.read("/opt/garage/data/charges.csv", function(text) { if (!past) return; past.charges = T.charges(text) })
         reader.read("/opt/garage/data/months.csv", function(text) { if (!past) return; past.keys = F.lastMonths(text, new Date()).slice(0, T.READ); next.restart() })
     }
     onReaderChanged: begin()
-    onBatteryChanged: begin()
+    onWantedChanged: begin()
     Timer {
         id: next
         interval: 150

@@ -112,17 +112,17 @@ function regular(drives) {
     return all.filter(function(w) { var on = {}; w.list.forEach(function(d) { on[dayAt(d, 0)] = 1 }); return w.n >= Math.max(TIMES, most / 6) && Object.keys(on).length >= 3 }).sort(function(a, b) { return b.n - a.n }).slice(0, 5)
 }
 function middle(list) { var l = list.filter(function(x) { return x !== undefined && !isNaN(x) }).sort(function(a, b) { return a - b }), n = l.length; return !n ? undefined : n % 2 ? l[(n - 1) / 2] : (l[n / 2 - 1] + l[n / 2]) / 2 }
-function perOf(d) { var x = ran(d) ? undefined : F.per100(d); return x > 0 ? x : undefined }                                // with the petrol engine it says nothing
+function perOf(d, fuel) { var x = fuel ? F.litres100(d) : ran(d) ? undefined : F.per100(d); return x > 0 ? x : undefined }                                // kWh; with a hybrid's petrol engine it says nothing. fuel: a car without a drive battery, litres
 // What a way usually takes (the middle one of its drives), and the last time. If there are three others at about the same temperature (5 degrees), only those: else winter is laid against summer
-function usualOf(way) {
-    var last = way.list[0], others = way.list.slice(1), near = last.temp === undefined ? [] : others.filter(function(d) { return d.temp !== undefined && Math.abs(d.temp - last.temp) <= 5 && perOf(d) !== undefined })
+function usualOf(way, fuel) {
+    var per = function(d) { return perOf(d, fuel) }, last = way.list[0], others = way.list.slice(1), near = last.temp === undefined ? [] : others.filter(function(d) { return d.temp !== undefined && Math.abs(d.temp - last.temp) <= 5 && per(d) !== undefined })
     var some = near.length >= 3 ? near : others, pick = function(f) { return middle(some.map(f)) }
-    var points = way.list.map(perOf).filter(function(x) { return x !== undefined }).slice(0, 24).reverse()
-    return {last: {per: perOf(last), secs: last.secs, temp: last.temp}, usual: {per: pick(perOf), secs: pick(function(d) { return d.secs }), temp: pick(function(d) { return d.temp }), n: some.length, near: some === near},
-            points: points, white: perOf(last) === undefined ? -1 : points.length - 1}                                      // white: the dot of the last time, if it has one
+    var points = way.list.map(per).filter(function(x) { return x !== undefined }).slice(0, 24).reverse()
+    return {last: {per: per(last), secs: last.secs, temp: last.temp}, usual: {per: pick(per), secs: pick(function(d) { return d.secs }), temp: pick(function(d) { return d.temp }), n: some.length, near: some === near},
+            points: points, least: fuel ? 1 : 3, white: per(last) === undefined ? -1 : points.length - 1}                                      // white: the dot of the last time, if it has one
 }
 function compared(t) {                            // in words
-    var a = t.usual.per, b = t.last.per, p = a >= 3 && b !== undefined ? Math.round(100 * (b / a - 1)) : undefined, m = Math.round((t.last.secs - t.usual.secs) / 60)
+    var a = t.usual.per, b = t.last.per, p = a >= (t.least || 3) && b !== undefined ? Math.round(100 * (b / a - 1)) : undefined, m = Math.round((t.last.secs - t.usual.secs) / 60)
     // below 3 kWh/100 km, on a way downhill, a percentage says nothing
     var words = p === undefined ? [] : [p > 2 ? p + " % more than usual" : p < -2 ? -p + " % less than usual" : "As usual"]
     if (Math.abs(m) >= 2) words.push(Math.abs(m) + " min " + (m > 0 ? "longer" : "faster"))

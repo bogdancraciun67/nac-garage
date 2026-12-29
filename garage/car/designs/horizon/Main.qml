@@ -17,7 +17,8 @@ Item {
     readonly property bool broad: width > 1.9 * height * 1.25                            // the whole screen, not only its middle
     readonly property real edge: (broad ? 70 : 36) * u
     readonly property bool electric: !!has.battery && !has.engine                        // then the big number is the battery, else the power
-    readonly property real here: Math.round((electric ? (broad ? 800 : 500) : broad ? 1100 : 680) * u)                    // where "now" is
+    readonly property bool fuel: !!has.fuelOnly                                          // no drive battery: litres an hour, and the way that is left in the tank
+    readonly property real here: Math.round((electric || fuel ? (broad ? 800 : 500) : broad ? 1100 : 680) * u)                    // where "now" is
     readonly property real line: Math.round(440 * u)
     readonly property real high: 268 * u                                                 // height of the scale's top
 
@@ -33,22 +34,22 @@ Item {
     readonly property color petrol: Style.ambiance.color_orange
     readonly property color soft: "#9db4c9"
     readonly property color mark: value < 0 ? back : engine ? petrol : used
-    readonly property var range: stage ? F.value(stage.car, 346) : undefined             // km in the battery
-    readonly property var tank: stage && has.engine ? F.value(stage.car, 755) : undefined
-    readonly property string unit: kw ? "kW" : "%"
+    readonly property var range: stage ? F.value(stage.car, fuel ? 755 : 346) : undefined             // km in the battery, or in the tank
+    readonly property var tank: stage && has.engine && !fuel ? F.value(stage.car, 755) : undefined
+    readonly property string unit: kw ? "kW" : fuel ? "l/h" : "%"
     readonly property var past: stage ? stage.past : null
     readonly property var charge: live.charge || null
     readonly property bool cable: charge !== null                                        // it charges, or has just done so
     readonly property var d: live.drive || ({})
     readonly property bool frost: live.temp !== undefined && live.temp <= 3
-    readonly property bool fresh: !cable && !!past && past.since !== undefined && !(live.speed > 0)                       // not driven yet
+    readonly property bool fresh: !cable && (fuel ? !d.moved : !!past && past.since !== undefined) && !(live.speed > 0)                       // not driven yet
 
     property alias full: hills.full      // the scale's top
     property alias length: hills.length  // of the drive in seconds, as drawn
     Connections { target: art.stage; ignoreUnknownSignals: true; onBeforeChanged: far.requestPaint() }
 
     // ---- the sky: three finished pictures. It changes when a state has lasted five seconds, not with every start of the engine
-    readonly property string wish: live.mode === 1 ? "sport" : engine ? "petrol" : "electric"
+    readonly property string wish: live.mode === 1 ? "sport" : engine && !fuel ? "petrol" : "electric"
     property string mood: "electric"
     onWishChanged: if (length === 0) mood = wish; else turn.restart()
     Timer { id: turn; interval: 5000; onTriggered: art.mood = art.wish }
@@ -105,7 +106,7 @@ Item {
             size: 24 * art.u; color: art.soft
             readonly property var highest: art.kw ? art.live.max : art.live.nmax
             readonly property var lowest: art.kw ? art.live.min : art.live.nmin
-            visible: art.known && !art.fresh && highest !== undefined && x > art.edge + 110 * art.u
+            visible: art.known && !art.fuel && !art.fresh && highest !== undefined && x > art.edge + 110 * art.u
             text: "this drive: highest " + F.unit(highest, 0, art.unit) + (lowest < 0 ? ", lowest " + F.unit(lowest, 0, art.unit) : "")
         }
 
@@ -133,7 +134,7 @@ Item {
         }
         Cell {                                    // a hybrid's battery beside its power
             id: sign
-            visible: !art.electric
+            visible: !art.electric && !art.fuel
             x: number.x + number.implicitWidth + (art.broad ? 40 : 14) * art.u; y: second.y + second.baselineOffset - height
             height: (art.broad ? 40 : 30) * art.u
             part: (F.level(art.live) || 0) / 100; charging: F.charging(art.live); low: F.low(art.live); rest: art.used
@@ -141,10 +142,10 @@ Item {
         Big {                                     // a little smaller: how far the battery takes you, or how full it is
             id: second
             anchors.baseline: number.baseline
-            x: sign.x + (art.electric ? 0 : sign.width + 14 * art.u)
+            x: sign.x + (art.electric || art.fuel ? 0 : sign.width + 14 * art.u)
             size: (art.broad ? 104 : 72) * art.u; small: (art.broad ? 46 : 34) * art.u
-            value: art.electric ? F.fixed(art.range) : F.levelText(art.live)
-            unit: value === F.NONE ? "" : art.electric ? "km" : "%"
+            value: art.electric || art.fuel ? F.fixed(art.range) : F.levelText(art.live)
+            unit: value === F.NONE ? "" : art.electric || art.fuel ? "km" : "%"
         }
         Row {
             id: says
@@ -166,7 +167,7 @@ Item {
             readonly property real most: Math.max(1, there ? art.range : 1, own ? own[1] : 1)
             readonly property real one: Math.min((art.broad ? 26 : 16) * art.u, room / most)  // pixels for one km
             readonly property real end: there ? art.here + art.range * one : art.here
-            readonly property int step: !there ? 1 : art.range <= 60 ? 5 : art.range <= 200 ? 25 : 50
+            readonly property int step: !there ? 1 : art.range <= 60 ? 5 : art.range <= 200 ? 25 : art.range <= 400 ? 50 : 100
             width: art.width
             Rectangle {                               // where your own pace ends it
                 visible: ahead.own !== undefined && ahead.own[1] > 0
@@ -180,18 +181,18 @@ Item {
                 Item {
                     x: art.here + (index + 1) * ahead.step * ahead.one; y: art.line
                     Rectangle { width: 8 * art.u; height: width; radius: width / 2; x: -width / 2; y: -height / 2; color: "white" }
-                    Text1 { visible: art.electric && ahead.step * ahead.one > 60 * art.u && ahead.end - parent.x > 40 * art.u; x: -width / 2; y: 14 * art.u; size: 24 * art.u; color: art.soft; text: (index + 1) * ahead.step }
+                    Text1 { visible: (art.electric || art.fuel) && ahead.step * ahead.one > 60 * art.u && ahead.end - parent.x > 40 * art.u; x: -width / 2; y: 14 * art.u; size: 24 * art.u; color: art.soft; text: (index + 1) * ahead.step }
                 }
             }
             Rectangle { visible: ahead.there; x: ahead.end - width / 2; y: art.line - 26 * art.u; width: Math.max(2, 3 * art.u); height: 40 * art.u; color: "white" }
             Text1 {                                   // on the electric car it stands beside the big number already
-                visible: !art.electric
+                visible: !art.electric && !art.fuel
                 x: Math.max(art.here + 14 * art.u, Math.min(art.width - art.edge - width, ahead.end - width / 2)); y: art.line - 74 * art.u - height / 2
                 size: 38 * art.u
                 text: ahead.there ? F.unit(art.range, 0, "km") : ""
             }
             Row {                                     // then petrol
-                visible: !!art.has.engine
+                visible: !!art.has.engine && !art.fuel
                 x: Math.max(ahead.end, ahead.own ? art.here + ahead.own[1] * ahead.one : 0) + 14 * art.u; y: art.line - 2 * art.u
                 spacing: 12 * art.u
                 Repeater { model: art.has.engine ? Math.max(0, Math.floor((art.width - parent.x) / (16 * art.u))) : 0; Rectangle { width: 4 * art.u; height: width; radius: width / 2; color: art.petrol } }
@@ -206,9 +207,9 @@ Item {
             Text1 {
                 visible: !!art.has.engine
                 anchors { right: parent.right; rightMargin: art.edge }
-                y: art.line + (ahead.own ? 56 : 20) * art.u
+                y: art.line + (art.fuel ? 52 : ahead.own ? 56 : 20) * art.u
                 size: (art.broad ? 28 : 24) * art.u; color: art.soft
-                text: (ahead.there && art.range > 0 ? "then petrol" : "on petrol") + (art.tank === undefined ? "" : " \u00b7 " + F.unit(art.tank, 0, "km"))
+                text: art.fuel ? F.unit(F.value(art.stage.car, 487), 0, "% in the tank") : (ahead.there && art.range > 0 ? "then petrol" : "on petrol") + (art.tank === undefined ? "" : " \u00b7 " + F.unit(art.tank, 0, "km"))
             }
         }
         Repeater {                                    // which moment of the drive stands where
@@ -225,7 +226,7 @@ Item {
             Text1 { size: (art.broad ? 66 : 50) * art.u; text: art.stage ? Land.greeting(art.stage.clock) : "" }
             Text1 {
                 size: (art.broad ? 34 : 28) * art.u; color: art.soft
-                text: art.fresh ? T.sinceText(art.past.since) : ""
+                text: art.fresh && !art.fuel ? T.sinceText(art.past.since) : ""
             }
         }
     }
@@ -333,6 +334,13 @@ Item {
         ["At the cable", F.time(charge.secs)],
         ["Outside", F.unit(live.temp, 0, "\u00b0C")],
         charge.left ? ["The car itself says", F.time(charge.left * 60) + " left"] : null
+    ].filter(function(x) { return x }) : fuel ? [
+        ["This drive", F.unit(d.km, 1, "km")],
+        ["l/100 km", d.moved ? F.fixed(F.litres100(d), 1) : F.NONE],
+        [has.fuel, F.unit(d.litres, d.litres < 1 ? 2 : 1, "l")],
+        ["Engine starts", d.starts === undefined ? F.NONE : String(d.starts)],
+        ["Coolant", F.unit(stage ? F.value(stage.car, 403) : undefined, 0, "\u00b0C")],
+        cost ? ["Cost, about", cost] : null
     ].filter(function(x) { return x }) : [
         ["This drive", F.unit(d.km, 1, "km")],
         has.engine ? ["Electric", F.unit(F.electric(d), 0, "%")] : ["kWh per 100 km", d.moved ? F.perText(d) : F.NONE],

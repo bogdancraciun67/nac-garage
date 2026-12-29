@@ -34,7 +34,7 @@ Item {
                 visible: !tab.live.charge && tab.last === null
                 anchors.centerIn: parent
                 size: 30 * tab.u; color: Style.ambiance.color_info
-                text: "Nothing charged yet. The curve is here as soon as a cable is in."
+                text: tab.has.battery ? "Nothing charged yet. The curve is here as soon as a cable is in." : "This car has no cable"
             }
         }
     }

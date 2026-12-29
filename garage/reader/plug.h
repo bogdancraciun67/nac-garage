@@ -21,7 +21,7 @@ static struct {
     double mark, secs, sum;                                      /* the two minutes that are going on: what the average said at their beginning (-1 = none), how long, Wh of needle and won back */
 } plug = {0, 0, 0, {0, 0}, {0, 0}, 0, 0, -1, 0, 0};
 
-static int plugin(void) { return kind == HYBRID && !strcmp(car, "508") && !power_known() && plug_heard; }
+static int plugin(void) { return kind == HYBRID && !strcmp(like, "508") && !power_known() && plug_heard; }
 static double plug_up(void) {                                    /* kW of the motor by the needle, engine off */
     double pct = known(F_NEEDLE) ? needle() : 0;
     if (pct <= 0) return 0;

@@ -3,8 +3,10 @@
 // of them asks for the car's name. The reader has the same rule (powertrain() in reader/garaged.c); tests/powertrain.csv holds both to it.
 //
 // garage.conf says it:  car=508 or car=e2008, written by the laptop tool, which first compares the NAC's own number with the backup of
-// that car. Any other car would need  powertrain=petrol, hybrid or electric.  Nothing said, a word nobody knows, or two that do not
+// that car. Any other car needs  powertrain=petrol, diesel, hybrid or electric  too.  Nothing said, a word nobody knows, or two that do not
 // fit together: "unknown". Then every page that depends on it stays away, and nothing is guessed. Drives are still kept, with all values.
+// like=508 or like=e2008: a sister model with the same battery and motor. What was measured in that one counts for it too; its pictures and seats do not. massage=on: it has
+// massage in its front seats. Both only for cars that are not in this list.
 // map: how fast its battery can be charged at which % and temperature is known (Charge.js), and the recorder says about how warm it is (reader/cell.h).
 // reach: kWh in 1 % of the battery while driving at 1 degree; with it the range on each kind of road is worked out (Reach.js). Found on 29 December 2026: 11 % for 3.9 kWh, and the car's own
 // range (86 km with 36 % at 15.9 kWh/100 km) says the same.
@@ -16,7 +18,8 @@ var CARS = {
               scale: {modes: {7: [[0, 0], [100, 32], [200, 77]], 9: [[0, 0], [125, 81], [200, 81]]}, km: 0.18}},
     "e2008": {kind: "electric", name: "e-2008",     massage: false, carline: 25, percent: 0.45, map: true, reach: 0.38}
 }
-var NAMES = {petrol: "Petrol", hybrid: "Hybrid", electric: "Electric", unknown: "Car not known"}
+var NAMES = {petrol: "Petrol", diesel: "Diesel", hybrid: "Hybrid", electric: "Electric", unknown: "Car not known"}
+var LITRE = {petrol: 8.9, diesel: 10.0}           // kWh of energy in a litre, about
 
 function kind(conf) {
     var car = CARS[conf.car], said = conf.powertrain
@@ -24,14 +27,19 @@ function kind(conf) {
     return said !== "unknown" && NAMES[said] && (!car || car.kind === said) ? said : "unknown"
 }
 function of(conf) {
-    var k = kind(conf), car = CARS[conf.car] || {}, known = k !== "unknown"
+    var k = kind(conf), known = k !== "unknown", own = CARS[conf.car], twin = CARS[conf.like]
+    var car = own ? own : twin && twin.kind === k ? {scale: twin.scale, percent: twin.percent, map: twin.map, reach: twin.reach} : {}
+    if (!own) { car.massage = conf.massage === "on"; car.name = /^[a-z0-9-]+$/.test(conf.car || "") ? title(conf.car, k) : "" }
     return {
         kind: k,
         known: known,
-        engine: k === "petrol" || k === "hybrid",      // a petrol engine: litres, engine speed, coolant, oil, starts
+        engine: k === "petrol" || k === "diesel" || k === "hybrid",      // litres, engine speed, coolant, oil, starts
+        fuelOnly: k === "petrol" || k === "diesel",    // no drive battery at all
+        fuel: k === "diesel" ? "Diesel" : "Petrol",    // what it drinks, in words
+        litre: LITRE[k] || LITRE.petrol,
         battery: k === "hybrid" || k === "electric",   // a drive battery: kW, kWh, won back, range, the car's energy screen
         both: k === "hybrid",                          // electric share, eSave, charged by the engine
-        stopStart: k === "petrol",                     // Stop & Start time. A hybrid switches its engine off all the time, an electric car has none
+        stopStart: k === "petrol" || k === "diesel",   // Stop & Start time. A hybrid switches its engine off all the time, an electric car has none
         climate: k === "electric",                     // what heating and climate take can be worked out (reader/climate.h)
         scale: known && car.scale || null,             // kW from the needle of the car's own power gauge
         percent: known && car.percent || 0,            // kWh in 1 % of the battery, until the drives say it
@@ -41,5 +49,10 @@ function of(conf) {
         carline: known && car.carline || 0,            // 0: no pictures of its drive
         name: known && car.name || NAMES[k]
     }
+}
+function title(name, k) {                         // "3008-diesel" -> "3008 Diesel", "e208" -> "e-208"
+    var words = name.replace(/^e(?=\d)/, "e-").split("-").filter(function(x) { return x && x.toLowerCase() !== k })
+    if (words[0] === "e" && /^\d/.test(words[1] || "")) words.splice(0, 2, "e-" + words[1])
+    return words.map(function(x) { return /^(gt|sw|hdi|ds\d*|gti)$/.test(x) ? x.toUpperCase() : x === "e-" + x.slice(2) ? x : x.charAt(0).toUpperCase() + x.slice(1) }).join(" ") + (k === "electric" ? "" : " " + NAMES[k])
 }
 var NOTHING = of({})

@@ -66,7 +66,7 @@ Item {
     function begin() {
         reader.read("/opt/garage/state/design", function(text) {
             var name = text.trim()
-            if (name === "live" ? has.battery : name && part("designs")) reader.read("/tmp/garage/designs", function(whole) {
+            if (name === "live" ? has.known : name && part("designs")) reader.read("/tmp/garage/designs", function(whole) {
                 if (name !== "live" && whole.split("\n").indexOf(name) < 0) return       // a damaged one, or one that was taken away, is not in this list
                 garage.first = name
                 reader.read("/tmp/garage/opening", function(unfinished) {
@@ -114,7 +114,7 @@ Item {
             id: grid
             visible: garage.read
             anchors { fill: parent; topMargin: ScreenInfo.dpiPx(8); bottomMargin: ScreenInfo.dpiPx(8) }
-            columns: garage.part("designs") || garage.has.battery ? 5 : 4
+            columns: garage.part("designs") || garage.has.known ? 5 : 4
             property int w: width / columns         // whole pixels: otherwise the thin line under an icon may be lost
             property int h: height / 2
             Tile {
@@ -125,9 +125,9 @@ Item {
                 value: level === F.NONE ? "" : level + (range === undefined ? "" : " \u00b7 " + F.unit(range, 0, "km"))
             }
             Tile {
-                visible: garage.has.battery
+                visible: garage.has.known
                 width: grid.w; height: grid.h; icon: "live"; text: "Live"; onTapped: garage.show("live")
-                readonly property var now: reader.on && (reader.live.kw !== undefined || reader.live.needle !== undefined) ? F.powerNow(reader.live, garage.has.scale) : null
+                readonly property var now: reader.on && (reader.live.kw !== undefined || reader.live.needle !== undefined || F.fuelOnly(reader.live) && reader.live.lh !== undefined) ? F.powerNow(reader.live, garage.has.scale) : null
                 value: now ? now.text + " " + now.unit : ""
             }
             Tile {

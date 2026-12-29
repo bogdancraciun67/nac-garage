@@ -84,7 +84,7 @@ Page {
                     ["Rear tyres, left and right", F.word(page.car, 662) + " \u00b7 " + F.word(page.car, 663), "", [1, 2, 4].indexOf(page.car[662]) >= 0 || [1, 2, 4].indexOf(page.car[663]) >= 0],
                     ["Tyre monitoring", page.car[664] === undefined ? F.NONE : page.car[664] === 7 ? "active" : "not ready"]
                 ] : [["Tyres", "no message from the car"]]).concat([
-                    [page.has.kind === "electric" ? "Low range warning" : page.has.kind === "petrol" ? "Low fuel warning" : "Low range or fuel warning", F.word(page.car, 447), "", page.car[447] === 1],
+                    [page.has.kind === "electric" ? "Low range warning" : page.has.fuelOnly ? "Low fuel warning" : "Low range or fuel warning", F.word(page.car, 447), "", page.car[447] === 1],
                     ["12 V battery fault", F.word(page.car, 461), "", page.car[461] === 1]
                 ])
             }

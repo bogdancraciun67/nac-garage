@@ -15,7 +15,11 @@ e2008;electric;electric
 508;petrol;unknown
 e2008;petrol;unknown
 e2008;hybrid;unknown
-;diesel;unknown
+;diesel;diesel
+3008-hdi;diesel;diesel
+508;diesel;unknown
+e2008;diesel;unknown
+;Diesel;unknown
 ;unknown;unknown
 508;unknown;unknown
 ;Hybrid;unknown

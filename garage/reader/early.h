@@ -37,7 +37,7 @@ static void asked(void) {
     remove(path(run_dir, "asked"));
 }
 static int level_about(void) {                                   /* -1: the car has said it, or nothing is known */
-    if (known(F_SOC) || last.level < 1 || kind == PETROL) return -1;
+    if (known(F_SOC) || last.level < 1 || fuel_only()) return -1;
     double x = last.level;
     if (kind == HYBRID && known(F_RANGE) && (int)val[F_RANGE] != last.range && (val[F_RANGE] < 3 || last.range < 3)) return -1;
     if (last.range > 0 && known(F_RANGE)) x = x * (double)val[F_RANGE] / last.range;
@@ -63,7 +63,7 @@ static double ask_at = -1;                                       /* -1: the car 
 static int ask_first = 1;
 static void ask_second(double mono, int on_line) {
     char number[ASKS][8], file[400], *with[ASKS + 6];
-    int n = 0, battery = kind != PETROL && !known(F_SOC);
+    int n = 0, battery = !fuel_only() && !known(F_SOC);
     if (!on_line || !may_ask || asks >= RUNS) return;
     if (ask_at < 0) ask_at = mono + 5;
     if (mono < ask_at || (!ask_first && !battery)) return;       /* after the first time only the battery is worth it */
@@ -73,7 +73,7 @@ static void ask_second(double mono, int on_line) {
     for (int i = 0; i < ASKS; i++) {
         int k = 0;
         while (k < FIELDS && FIELD[k].number != ASK[i]) k++;
-        if (k == FIELDS || seen[k] || (kind == PETROL && (k == F_SOC || k == F_RANGE))) continue;
+        if (k == FIELDS || seen[k] || (fuel_only() && (k == F_SOC || k == F_RANGE))) continue;
         snprintf(number[i], sizeof number[i], "%d", ASK[i]);
         with[n++] = number[i];
     }

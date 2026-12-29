@@ -36,7 +36,7 @@ static double nac_up = -1;                                       /* tests: for h
 static double from_file(const char *name, double otherwise);
 static int charging(void);
 static int cable(void);
-static int energy_car(void) { return kind == ELECTRIC && !strcmp(car, "e2008"); }
+static int energy_car(void) { return kind == ELECTRIC && !strcmp(like, "e2008"); }
 static int energy_on(void) { return energy_car() && !power_known() && (known(F_NEEDLE) || gauge() >= 0); }
 static double counter(void) {                                    /* Wh since the ignition came on. -1: the car does not say it (yet) */
     double m = en.m - en.m0;

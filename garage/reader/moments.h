@@ -48,7 +48,7 @@ static void stretch_live(void) {
 /* ---- at the cable ---- */
 static struct { double t0, t, quiet, calm, soc_t[CSTEPS]; int on, n, soc[CSTEPS], kw; double temp; } ch;
 static int charging(void) {                                      /* at this moment: it stands, no engine runs, and the car says so itself */
-    return kind != PETROL && !silent && known(F_SOC) && speed() == 0 && !engine_runs() && ((seen[F_CHARGE] && val[F_CHARGE] == 1) || (known(F_WON) && val[F_WON]));
+    return !fuel_only() && !silent && known(F_SOC) && speed() == 0 && !engine_runs() && ((seen[F_CHARGE] && val[F_CHARGE] == 1) || (known(F_WON) && val[F_WON]));
 }
 static double cable_kw(void) {                                   /* what goes into the battery of the e-2008 (energy.h), worked out. 0: not known */
     if (known(F_WON) && val[F_WON]) return 2 * PER_KM * (double)val[F_WON];                /* the range that comes in per hour, as the car says it */

@@ -95,8 +95,8 @@ Page {
                 readonly property var d: page.live.drive && page.live.drive.moved ? page.live.drive : ({})
                 rows: [
                     ["Fuel", F.unit(page.v(487), 0, "%")],
-                    ["Petrol range", F.unit(page.v(755), 0, "km")],
-                    ["Petrol, this drive", F.unit(d.litres, d.litres < 1 ? 2 : 1, "l")],
+                    [page.has.fuel + " range", F.unit(page.v(755), 0, "km")],
+                    [page.has.fuel + ", this drive", F.unit(d.litres, d.litres < 1 ? 2 : 1, "l")],
                     ["Starts, this drive", d.starts === undefined ? F.NONE : d.starts + " \u00b7 " + (d.cold || 0) + " cold"],
                     page.has.stopStart ? ["Stop & Start time", page.v(812) === undefined ? F.NONE : F.time(page.v(812) * 3600 + (page.v(813) || 0) * 60)] :
                                          ["On in this drive", F.time(d.enginesecs)]
@@ -115,7 +115,7 @@ Page {
                 head: ["", "Trip 1", "Trip 2"]
                 rows: [
                     ["Distance", F.unit(page.v(810), 0, "km"), F.unit(page.v(807), 0, "km")],
-                    page.has.engine ? ["Petrol", F.unit(page.v(811), 1, "l/100 km"), F.unit(page.v(808), 1, "l/100 km")] : null,
+                    page.has.engine ? [page.has.fuel, F.unit(page.v(811), 1, "l/100 km"), F.unit(page.v(808), 1, "l/100 km")] : null,
                     page.has.battery ? ["Electric, as the car sends it", F.unit(page.v("trip1_kwh"), 1, "kWh/100 km"), F.unit(page.v("trip2_kwh"), 1, "kWh/100 km")] : null,
                     ["Average speed", F.unit(page.v(809), 0, "km/h"), F.unit(page.v(806), 0, "km/h")]
                 ].filter(function(r) { return r })

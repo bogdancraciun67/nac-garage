@@ -1,6 +1,6 @@
 /* made by tools/make_fields.py from the probe kit's lists - do not edit */
 struct field { unsigned short number, can; unsigned char start, bits; unsigned none1, none2; };
-enum { FIELDS = 127 };
+enum { FIELDS = 128 };
 static const struct field FIELD[FIELDS] = {
     {473, 0x036, 26, 1, 0xFFFFFFFF, 0xFFFFFFFF},    /* Day or night */
     {480, 0x036, 37, 3, 0xFFFFFFFF, 0xFFFFFFFF},    /* Car power phase */
@@ -47,6 +47,7 @@ static const struct field FIELD[FIELDS] = {
     {753, 0x221, 1, 1, 0xFFFFFFFF, 0xFFFFFFFF},    /* Range valid flag */
     {754, 0x221, 8, 16, 0xFFFF, 0xFFFF},    /* Instant consumption */
     {755, 0x221, 24, 16, 0xFFFF, 0xFFFF},    /* Range on fuel (508: petrol) */
+    {623, 0x227, 18, 2, 0x3, 0x3},    /* Fuel, as the car names it */
     {630, 0x227, 47, 1, 0xFFFFFFFF, 0xFFFFFFFF},    /* e-Save on or off */
     {821, 0x236, 40, 1, 0xFFFFFFFF, 0xFFFFFFFF},    /* Boot */
     {822, 0x236, 41, 1, 0xFFFFFFFF, 0xFFFFFFFF},    /* Driver door */
@@ -130,4 +131,4 @@ static const struct field FIELD[FIELDS] = {
     {371, 0x3F0, 16, 8, 0xFF, 0xFF},    /* Torque */
     {372, 0x3F0, 24, 8, 0xFF, 0xFF},    /* Accelerator pedal */
 };
-enum { F_SPEED = 5, F_RPM = 124, F_RPM2 = 3, F_ENGINE = 116, F_MOTOR = 117, F_MOTOR2 = 118, F_PETROL = 4, F_COOLANT = 12, F_ODO = 13, F_SOC = 103, F_TEMP = 14, F_MODE = 61, F_IGNITION = 16, F_PHASE = 1, F_VOLT = 7, F_BAR_LEN = 77, F_USED1 = 87, F_USED2 = 88, F_USED3 = 89, F_USED4 = 90, F_USED5 = 91, F_USED6 = 92, F_BACK1 = 82, F_BACK2 = 81, F_BACK3 = 83, F_BACK4 = 78, F_BACK5 = 79, F_BACK6 = 80, F_DRUNK1 = 104, F_DRUNK2 = 105, F_DRUNK3 = 106, F_DRUNK4 = 107, F_DRUNK5 = 108, F_DRUNK6 = 109, F_KW = 37, F_SHARE = 71, F_CHARGE = 120, F_METRES = 6, F_AUX = 119, F_NEEDLE = 38, F_PLUG = 39, F_READY = 22, F_GEAR = 18, F_WON = 95, F_LEFT = 74, F_RANGE = 69, F_AVERAGE = 93 };
+enum { F_SPEED = 5, F_RPM = 125, F_RPM2 = 3, F_ENGINE = 117, F_MOTOR = 118, F_MOTOR2 = 119, F_PETROL = 4, F_COOLANT = 12, F_ODO = 13, F_SOC = 104, F_TEMP = 14, F_MODE = 62, F_IGNITION = 16, F_PHASE = 1, F_VOLT = 7, F_BAR_LEN = 78, F_USED1 = 88, F_USED2 = 89, F_USED3 = 90, F_USED4 = 91, F_USED5 = 92, F_USED6 = 93, F_BACK1 = 83, F_BACK2 = 82, F_BACK3 = 84, F_BACK4 = 79, F_BACK5 = 80, F_BACK6 = 81, F_DRUNK1 = 105, F_DRUNK2 = 106, F_DRUNK3 = 107, F_DRUNK4 = 108, F_DRUNK5 = 109, F_DRUNK6 = 110, F_KW = 37, F_SHARE = 72, F_CHARGE = 121, F_METRES = 6, F_AUX = 120, F_NEEDLE = 38, F_PLUG = 39, F_READY = 22, F_GEAR = 18, F_WON = 96, F_LEFT = 75, F_RANGE = 70, F_AVERAGE = 94 };

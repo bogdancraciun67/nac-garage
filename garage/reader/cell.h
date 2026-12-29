@@ -21,7 +21,7 @@ static void cell_step(double hours, double kw, double outside, double calm) {   
     }
 }
 static void cell_second(void) {                                  /* once a second, while the car is awake */
-    if (kind != ELECTRIC || strcmp(car, "e2008") || !known(F_TEMP) || silent) return;
+    if (kind != ELECTRIC || strcmp(like, "e2008") || !known(F_TEMP) || silent) return;
     double outside = val[F_TEMP] * 0.5 - 40, kw = power_known() ? (int)val[F_KW] - 50 : charging() ? cable_kw() : en.kw;
     if (!cell.on || (car_min >= 0 && cell.min >= 0 && car_min - cell.min > 5)) {           /* the first word, or the first after a sleep: how long was it away, and what came in meanwhile */
         if ((car_min < 0 || !known(F_SOC)) && ++cell.waits < 30) return;
