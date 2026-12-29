@@ -72,5 +72,54 @@ with tempfile.TemporaryDirectory() as folder:
         code, said, sent = run(ws, '508', *words)
         ok(f'{words} is refused', (code, sent), (1, ''))
 
+# ---- "back" and "install VERSION" need every kept version whole: once 1.8 had no page maker, and no test had noticed
+sys.path.insert(0, str(TOOL.parent))
+import designs                                                                              # noqa: E402
+import garage                                                                               # noqa: E402
+for f in sorted((HERE.parent/'versions').iterdir()):
+    base, maker = garage.version_folder(f.name)
+    ok(f'kept version {f.name}', ((base/'VERSION').read_text().strip().startswith(f.name), callable(maker.make), callable(maker.pages_of), [n for n in garage.FOLDERS if not (base/'car'/n).is_dir()], (base/'car/bin/garaged').read_bytes()[:4] == b'\x7fELF'),
+       (True, True, True, [], True))
+ok('the present version is none of them', (HERE.parent/'versions'/(HERE.parent/'VERSION').read_text().strip()).exists(), False)
+
+# ---- what a design may not be (tools/designs.py)
+ok('every design of this PC is good', {f.name: designs.check(f) for f in designs.all_of()}, {f.name: [] for f in designs.all_of()})
+for n in sorted(designs.OWN):
+    text = designs.bare((designs.GARAGE/f'{n}.qml').read_text(encoding='utf-8'))
+    others = {x for x in re.findall(r'(?<![\w.])([A-Z]\w*)\s*\{', text) if (designs.GARAGE/f'{x}.qml').exists()}
+    ok(f'Garage\'s {n}, which a design may use, only draws', ([why for what, why in designs.NEVER if re.search(what, text)], 'Timer' in text, sorted(others-designs.OWN), sorted(x for x in re.findall(r'^import\s+(\S+)', text, re.M) if not re.fullmatch(r'QtQuick|UiKit|"[A-Z]\w*\.js"', x))), ([], False, [], []))
+with tempfile.TemporaryDirectory() as folder:
+    good = 'import QtQuick 2.0\nimport UiKit 1.0\nimport "../../qml"\nimport "../../qml/Format.js" as F\nItem { property var stage: null }\n'
+    for name, change, word in (
+            ('good', {}, None), ('no picture for the list', {'preview.jpg': None}, 'preview.jpg is missing'), ('no page', {'Main.qml': None}, 'Main.qml is missing'),
+            ('no name', {'about.json': b'{"line":"x","cars":["hybrid"]}'}, 'about.json'), ('not for any car', {'about.json': b'{"name":"X","line":"x","cars":[]}'}, 'about.json'), ('rubbish', {'about.json': b'['}, 'can not be read'),
+            ('a program', {'run.sh': b'reboot'}, 'run.sh'), ('no picture', {'preview.jpg': b'text'}, 'not a picture'), ('a giant picture', {'x.png': b'\x89PNG\r\n\x1a\n\0\0\0\rIHDR'+bytes([0, 0, 40, 0, 0, 0, 40, 0])}, 'too large'),
+            ('too much', {'x.js': b'//'+b'x'*5000000}, 'larger than 4 MB'),
+            ('reads files', {'Main.qml': good+'// \nItem { source: "file:///etc/passwd" }'}, 'by itself'), ('the car', {'Main.qml': 'import InternetApi 1.0\n'+good}, 'does not need'),
+            ('another import', {'Main.qml': 'import QtMultimedia 5.0\n'+good}, 'may not import'), ('a newer Qt', {'x.js': b'var f = x => 1'}, 'newer Qt'),
+            ('takes the reader', {'Main.qml': good.replace('null', 'null; function f() { stage.reader.write("/x", "") }')}, 'not meant for a design'),
+            ('takes the reader by another name', {'Main.qml': good.replace('null', 'null; function f() { var x = stage; x.reader.ask("mod 07 off", 9, null) }')}, 'not meant for a design'),
+            ('takes it in brackets', {'Main.qml': good.replace('null', 'null; function f() { var x = stage; x["reader"].look() }')}, 'not meant for a design'),
+            ('a reader of its own', {'Main.qml': good.replace('null', 'null; Reader { id: r }')}, 'uses Reader'), ('Garage\'s curve', {'Main.qml': good.replace('null', 'null; ChargeCurve { }')}, None),
+            ('a block of its own', {'Main.qml': good.replace('null', 'null; Reader { id: r }'), 'Reader.qml': 'import QtQuick 2.0\nItem { }\n'}, None),
+            ('a quick timer behind a bracket', {'Main.qml': good.replace('null', 'null; Timer { onTriggered: { x = 1 } interval: 16; repeat: true }')}, 'more often than twice'),
+            ('a timer that starts itself', {'Main.qml': good.replace('null', 'null; Timer { id: t; interval: 16; onTriggered: t.restart() }')}, 'more often than twice'),
+            ('a timer somebody works out', {'Main.qml': good.replace('null', 'null; Timer { interval: 1000 / 60; repeat: true }')}, 'more often than twice'),
+            ('a calm timer', {'Main.qml': good.replace('null', 'null; Timer { onTriggered: { x = 1 } interval: 1000; repeat: true }')}, None),
+            ('never rests', {'Main.qml': good.replace('null', 'null; NumberAnimation { loops: Animation.Infinite }')}, 'moves all the time'),
+            ('a quick timer', {'Main.qml': good.replace('null', 'null; Timer { interval: 16; repeat: true }')}, 'more often than twice'), ('a taken name', {'Main.qml': good.replace('var stage', 'real top: 1; property var stage')}, 'a name of Qt itself'),
+            ('only said in a remark', {'Main.qml': good+'// no XMLHttpRequest, no http://x here\n/* loops: 3 */'}, None)):
+        f = Path(folder)/'test'
+        f.mkdir(exist_ok=True)
+        for x in f.iterdir():
+            x.unlink()
+        picture = (designs.HERE/'horizon/preview.jpg').read_bytes()
+        for n, d in {'about.json': b'{"name":"X","line":"x","cars":["hybrid"]}', 'Main.qml': good, 'preview.jpg': picture, **change}.items():
+            if d is not None:
+                (f/n).write_bytes(d if isinstance(d, bytes) else d.encode())
+        said = designs.check(f)
+        ok(f'design, {name}', (said == [], word is None or any(word in x for x in said)), (word is None, True))
+    ok('design, its folder\'s name', len(designs.check(Path(folder))) > 0, True)
+
 print(f'{checks} checks, '+(f'{failed} FAILED' if failed else 'ALL PASSED'))
 sys.exit(failed > 0)

@@ -2,7 +2,7 @@
 # helper.sh - does the few things a page of Garage may ask for. A page can start no program: it writes one line into
 # /tmp/garage/request, the guard (garage.sh) sees it within 2 s and starts this script beside itself, one at a time.
 #
-#   request "NUMBER WORDS end"     price KWH LITRE LOST eur|lei | record on|off | best clear | told      only Garage's own files
+#   request "NUMBER WORDS end"     price KWH LITRE LOST eur|lei | record on|off | plug off|5..80 | best clear | design NAME|none | told      only Garage's own files
 #                                  mod NN on|off | adjust NN KEY=VALUE ... | before NN            the mods of nac_unchained
 #                                  keep | undo                                                    the question after the restart
 #   marks LIST ... | apply         the old state back: first the marks and the settings (garage.sh start), then the mods' own scripts
@@ -72,11 +72,26 @@ price() {                                       # one line a day; drives before 
     say "prices: $1 a kWh, $2 a litre, $3 % lost, $4"
     answer 1 "Saved."
 }
+setting() {                                     # KEY VALUE ...: these lines of settings.txt, all at once. The others stay
+    old=; [ ! -s "$D/settings.txt" ] || old=$(tr -d '\r' <"$D/settings.txt") || refuse "The settings could not be read. Nothing was changed."
+    new=$old
+    while [ $# -ge 2 ]; do new=$(printf '%s\n' "$new" | with_line "$1" "$2" | sed '/^$/d') && [ -n "$new" ] || refuse "It could not be saved (no room?)."; shift 2; done
+    put "$D/settings.txt" "$new" || refuse "It could not be saved (no room?)."
+}
+plug() {                                        # below how many % the car asks for its cable when it is switched off
+    part settings
+    case $1 in off) ;; *) number "$1" 5 80 || refuse "Not a limit." ;; esac
+    stands; [ $? != 1 ] || refuse "Only while the car stands."
+    setting plug "$1"
+    say "remind to plug in: $1"
+    answer 1 "$([ "$1" = off ] && echo 'No reminder any more.' || echo "Garage reminds you below $1 %.")"
+}
 record() {
     part settings
     case $1 in on|off) ;; *) refuse "On or off?" ;; esac
     stands; [ $? != 1 ] || refuse "Only while the car stands."
-    put "$D/settings.txt" "record=$1" || refuse "It could not be saved (no room?)."
+    if [ "$1" = on ] && grep -q '^record=off' "$D/settings.txt" 2>/dev/null; then setting record on from "$(date +%s)"       # from: for the pages. What was driven before that, nobody knows
+    else setting record "$1"; fi
     say "record drives: $1"
     answer 1 "$([ "$1" = on ] && echo 'Drives are recorded from now on.' || echo 'Drives are not recorded any more.')"
 }
@@ -87,6 +102,21 @@ best() {
     [ ! -e "$D/best.csv" ] || refuse "The best times could not be deleted."
     say "best times deleted"
     answer 1 "The best times are deleted."
+}
+design() {                                      # NAME: this one opens together with Garage; live: the page Live, which is always there; none: the start page
+    [ $# = 1 ] || refuse "Which design?"
+    case $1 in live|none) ;; *) part designs ;; esac
+    stands; [ $? != 1 ] || refuse "Only while the car stands."
+    case $1 in
+        ''|-*|*[!a-z0-9-]*) refuse "Which design?" ;;
+        none) rm -f "$S/design"; flush "$S"; [ ! -e "$S/design" ] || refuse "It could not be saved."; say "no design opens together with Garage"; answer 1 "Garage opens with its start page." ;;
+        live) ;;
+        *) [ -s "$G/designs/$1/Main.qml" ] || refuse "This design is not on the NAC." ;;
+    esac
+    put "$S/design" "$1" || refuse "It could not be saved (no room?)."
+    [ "$1" != live ] || { say "the page Live opens together with Garage"; answer 1 "Garage opens with the page Live."; }
+    say "the design $1 opens together with Garage"
+    answer 1 "It opens together with Garage from now on."
 }
 
 # ---- the mods ----
@@ -364,7 +394,7 @@ case $1 in
         [ "$x" = end ] || refuse "Not understood."
         set -- $words
         case $what in
-            price|record|best|mod|adjust|before|undo) $what "$@" ;;
+            price|record|plug|best|design|mod|adjust|before|undo) $what "$@" ;;
             keep) rm -f "$S/asking" "$T/ask"; flush "$S"; say "change kept"; answer 1 "Kept." ;;
             told) rm -f "$S/news"; flush "$S"; answer 1 "Told." ;;          # the start page has shown what is in it
             *) refuse "Not understood." ;;

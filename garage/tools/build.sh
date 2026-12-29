@@ -1,13 +1,17 @@
 #!/bin/bash
-# build.sh [pc|nac]... - compiles the reader: for this PC (tests with logs) and for the NAC (static, no libraries needed)
+# build.sh [pc|nac]... - compiles the reader and its two small helpers, for songs and for the last known values: for this PC (tests with logs) and for the NAC (static, no libraries needed)
 set -e
 cd "$(dirname "$0")/.."
 zig=${ZIG:-zig}          # zig 0.14.1
 flags="-std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function"
 for what in ${*:-pc nac}; do
     case $what in
-        pc)  "$zig" cc $flags -DPC_TEST -o tests/garaged.exe reader/garaged.c ;;
-        nac) "$zig" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -static -s $flags -o car/bin/garaged reader/garaged.c ;;
+        pc)  "$zig" cc $flags -DPC_TEST -o tests/garaged.exe reader/garaged.c
+             "$zig" cc $flags -DPC_TEST -o tests/garage-song.exe reader/song.c -lws2_32
+             "$zig" cc $flags -DPC_TEST -o tests/garage-ask.exe reader/ask.c -lws2_32 ;;
+        nac) "$zig" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -static -s $flags -o car/bin/garaged reader/garaged.c
+             "$zig" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -static -s $flags -o car/bin/garage-song reader/song.c
+             "$zig" cc -target arm-linux-musleabihf -mcpu=cortex_a9 -static -s $flags -o car/bin/garage-ask reader/ask.c ;;
     esac
 done
-ls -la tests/garaged.exe car/bin/garaged 2>/dev/null | awk '{print $5, $9}'
+ls -la tests/garaged.exe tests/garage-song.exe tests/garage-ask.exe car/bin/* 2>/dev/null | awk '{print $5, $9}'

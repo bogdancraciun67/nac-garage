@@ -12,6 +12,7 @@ Item {
     property real step: 1
     property int digits: 0
     property string unit
+    property string zero                          // a word for the value 0
     property real u: 1
     property real room: 170 * u                   // for the number on the left
     signal moved(real value)
@@ -27,7 +28,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         x: stepper.room - width
         size: 38 * u
-        text: !stepper.known ? F.NONE : F.fixed(stepper.value, stepper.digits) + (stepper.unit ? " " + stepper.unit : "")
+        text: !stepper.known ? F.NONE : stepper.zero && stepper.value === 0 ? stepper.zero : F.fixed(stepper.value, stepper.digits) + (stepper.unit ? " " + stepper.unit : "")
     }
     Slider {                                      // the car's ButtonSlider is this with buttons of 170 pixels, which leaves too little of the line
         id: slider

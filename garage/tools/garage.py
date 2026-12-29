@@ -10,6 +10,8 @@
   on                for good, after a trial start that went well
   once | off        one more trial start | without Garage from now on
   settings          sends CAR\\garage.conf (which parts are on, 10-minute rule)
+  design            the designs for the whole screen: which are on this PC (garage\\car\\designs), which on the NAC      (changes nothing)
+  design add NAME | remove NAME     puts one on the NAC, or takes it away; without a restart
   uninstall [all]   takes everything away again; "all" also deletes the kept drives
   rescue            what the recovery counted. It comes with "install" and only watches, until somebody says "on"
   rescue on | watch | off | reset | test N      on: Garage off after 2 failed starts of the NAC in a row, all mods too after 3
@@ -36,6 +38,8 @@ APP = HERE.parent
 WS = Path(os.environ.get('GARAGE_TEST_WS', APP.parent))        # where the folders 508 and e2008 are
 VERSIONS = APP/'versions'                                       # kept older versions, complete: VERSION, make_pages.py, car
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE))
+import designs                                                  # noqa: E402
 
 UI = '/mnt/mmc_ovip/media/datastore/ui/HMIApplications'
 FOLDERS = ('bin', 'icons', 'qml', 'run', 'units')
@@ -239,13 +243,19 @@ def package(car, name=None):
     total = hashlib.md5(''.join(hashlib.md5(files[n]).hexdigest() for n in sorted(files)).encode()).hexdigest()
     version = f"{(base/'VERSION').read_text().strip()} ({total[:8]})"
     files['run/version'] = (version+'\n').encode()
+    for f in designs.all_of(base/'car/designs'):                # not part of the version: a new one needs no trial start, and a damaged one switches nothing off
+        faults = designs.check(f)
+        if faults:
+            print(f'The design {f.name} stays here: {faults[0]}')
+        else:
+            files.update({f'designs/{f.name}/{n}': d for n, d in designs.files(f).items()})
     files['installer.sh'] = (APP/'car/run/garage.sh').read_bytes().replace(b'\r\n', b'\n')      # always the present one: an older version may have had an installer with faults
     files['files.md5'] = ''.join(f'{hashlib.md5(d).hexdigest()}  {n}\n' for n, d in sorted(files.items())).encode()
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode='w', format=tarfile.USTAR_FORMAT) as tar:
         for name in sorted(files):
             i = tarfile.TarInfo(name)
-            i.size, i.mode = len(files[name]), 0o755 if name in ('bin/garaged', 'run/garage.sh') else 0o644
+            i.size, i.mode = len(files[name]), 0o755 if name.startswith('bin/') or name == 'run/garage.sh' else 0o644
             i.uname = i.gname = 'root'
             i.mtime = 1798000000
             tar.addfile(i, io.BytesIO(files[name]))
@@ -446,6 +456,44 @@ def settings(car):
           'install or try: tile.')
 
 
+def design(car, what='list', name=''):
+    """Designs for the whole screen (car/qml/Stage.qml)."""
+    there = NOT_THERE+f'grep -q "^design()" {SCRIPT} || {{ echo "This version of Garage has no designs yet. Install the present one first"; exit 1; }}; '
+    if what == 'list':
+        print('On this PC:')
+        for f in designs.all_of():
+            faults = designs.check(f)
+            print(f"  {f.name}{' - can not go to a car: '+faults[0] if faults else ''}")
+        told(car, *ssh(car, right_nac(car)+there+f'sh {SCRIPT} design list'))
+        return
+    if what not in ('add', 'remove') or not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name):
+        stop('design, design add NAME, or design remove NAME')
+    if what == 'remove':
+        ask(f'This takes the design {name} off the NAC of the {car}. It stays on this PC.')
+        code = told(car, *ssh(car, right_nac(car)+one_at_a_time('design')+there+f'sh {SCRIPT} design remove {name}'))
+    else:
+        faults = designs.check(designs.HERE/name)
+        if faults:
+            stop(f'The design {name} can not go to a car:\n  '+'\n  '.join(faults))
+        files = {f'{name}/{n}': d for n, d in designs.files(designs.HERE/name).items()}
+        files['files.md5'] = ''.join(f'{hashlib.md5(d).hexdigest()}  {n}\n' for n, d in files.items()).encode()
+        ask(f'This puts the design {name} ({sum(map(len, files.values()))//1024} kB) on the NAC of the {car}, into /opt/garage/designs. Nothing restarts.')
+        out = io.BytesIO()
+        with tarfile.open(fileobj=out, mode='w', format=tarfile.USTAR_FORMAT) as tar:
+            for n, d in files.items():
+                i = tarfile.TarInfo(n)
+                i.size, i.mode = len(d), 0o644
+                tar.addfile(i, io.BytesIO(d))
+        code = told(car, *ssh(car, right_nac(car)+one_at_a_time('design')+there+unpack('/tmp/garage-design')+on_its_own(
+            f'sh {SCRIPT} design add /tmp/garage-design; c=$?; rm -rf /tmp/garage-design; ( exit $c )', 60), out.getvalue()))
+    note(car, f'design {what} {name}: exit code {code}')
+    still_working(car, code)
+    if code:
+        stop('NOT DONE.')
+    if what == 'add':
+        print('\nIt is on the page "Designs" when Garage is opened the next time. If a design of this name was open before: after a restart of the NAC.')
+
+
 def fetch(car):
     """What the NAC keeps: {file name: its bytes}. All of it, or a stop."""
     code, out = ssh(car, right_nac(car)+'cd /opt/garage 2>/dev/null && [ -d data ] || exit 75; tar -cf - data $(ls state/log 2>/dev/null)')
@@ -464,7 +512,7 @@ def fetch(car):
 
 def whole(name, line):
     """Is this a line as the recorder writes it? A power cut may have left half a line, or one of zeros."""
-    w, (least, begin, end) = line.split(';'), {'d': (22, 0, 10), 'm': (9, 1, 9), 'b': (4, 1, 3)}.get(name[0], (5, 1, 4))       # drives, months, best, prices
+    w, (least, begin, end) = line.split(';'), {'d': (22, 0, 10), 'm': (9, 1, 9), 'b': (4, 1, 3), 'c': (7, 0, 4)}.get(name[0], (5, 1, 4))       # drives, months, best, charges, prices
     try:
         return len(w) >= least and all(math.isfinite(float(x)) for x in w[begin:end])
     except ValueError:
@@ -509,18 +557,18 @@ def month_line(month, drives):
 
 def data_back(car, there, folder):
     """Puts drives that are only on this PC on the NAC again. What the NAC has stays, line by line."""
-    here = {f.name: f.read_bytes() for f in folder.glob('*.*') if re.fullmatch(r'drives-20\d\d-\d\d\.csv|(months|prices|best)\.csv|(climate|sign)\.txt', f.name)} if folder.exists() else {}
+    here = {f.name: f.read_bytes() for f in folder.glob('*.*') if re.fullmatch(r'drives-20\d\d-\d\d\.csv|(months|prices|best|charges)\.csv|(climate|sign)\.txt', f.name)} if folder.exists() else {}
     if not here:
         stop(f'There are no drives of the {car} on this PC ({folder}).')
     for f in sorted(folder.glob('*-before-*.csv')):              # what "data" put aside, because the NAC had less by then
         name = f.name.split('-before-')[0]+'.csv'
-        if re.fullmatch(r'drives-20\d\d-\d\d\.csv|(months|prices)\.csv', name):
+        if re.fullmatch(r'drives-20\d\d-\d\d\.csv|(months|prices|charges)\.csv', name):
             old, now = f.read_bytes(), here.get(name, b'')
             lines = {**rows(old, name), **rows(now, name)}
             here[name] = ('\n'.join([head_of(now, old)]+[lines[k] for k in sorted(lines)])+'\n').encode()
     new, added = {}, 0
     for name, text in here.items():
-        if name.startswith('drives-') or name in ('months.csv', 'prices.csv'):
+        if name.startswith('drives-') or name in ('months.csv', 'prices.csv', 'charges.csv'):
             lines = {**rows(text, name), **rows(there.get(name, b''), name)}
             new[name] = '\n'.join([head_of(there.get(name, b''), text)]+[lines[k] for k in sorted(lines)])+'\n'
             if name.startswith('drives-'):
@@ -562,12 +610,12 @@ def main():
     args = [a for a in sys.argv[1:] if a != '--yes']
     commands = {'status': lambda c, *a: simple(c, 'status'), 'on': lambda c, *a: simple(c, 'on'), 'once': lambda c, *a: simple(c, 'once'),
                 'off': lambda c, *a: simple(c, 'off', '"from the laptop"'), 'try': try_, 'try-end': lambda c, *a: try_end(c),
-                'install': install, 'back': lambda c, *a: back(c), 'uninstall': uninstall, 'rescue': rescue, 'settings': lambda c, *a: settings(c), 'data': data}
+                'install': install, 'back': lambda c, *a: back(c), 'uninstall': uninstall, 'rescue': rescue, 'settings': lambda c, *a: settings(c), 'design': design, 'data': data}
     if len(args) < 2 or args[0].lower() not in ('508', 'e2008') or args[1].lower() not in commands:
         print(__doc__)
         return 2
     car, what = args[0].lower(), args[1].lower()
-    commands[what](car, *[a.lower() for a in args[2:4 if what == 'rescue' else 3]])
+    commands[what](car, *[a.lower() for a in args[2:4 if what in ('rescue', 'design') else 3]])
     return 0
 
 

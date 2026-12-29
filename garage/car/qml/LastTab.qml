@@ -19,10 +19,10 @@ Item {
                                  has.both ? [["Drive", 0], ["km", 0.375], ["Won back, kWh", 0.585], ["Battery, kWh", 0.755], ["Petrol, l", 0.875], ["Electric", 1]] :
                                           [["Drive", 0], ["km", 0.42], ["Won back, kWh", 0.64], ["Used, kWh", 0.83], ["Per 100 km", 1]]
     function cells(d) {
-        var first = [F.when(d, now), F.fixed(d.km, 1), F.least(d, 1) + F.fixed(d.back, 1)], net = F.least(d, 0) + F.fixed(F.net(d), 1), per = F.per100(d)
+        var first = [F.when(d, now), F.fixed(d.km, 1), F.least(d, 1) + F.fixed(d.back, 1)], net = F.least(d, 0) + F.fixed(F.net(d), 1)
         if (!has.battery) return first.slice(0, 2).concat([F.fixed(d.litres, 1), d.km > 1 ? F.fixed(100 * d.litres / d.km, 1) : F.NONE, d.moving > 60 ? F.fixed(d.km * 3600 / d.moving, 0) : F.NONE])
         return first.concat(has.both ? [net, F.fixed(d.litres, 1), F.unit(F.electric(d), 0, "%")]
-                                   : [net, per === undefined ? F.NONE : F.least(d, 0) + F.fixed(per, 1)])
+                                   : [net, F.perText(d)])
     }
 
     onReaderChanged: if (reader && !read) {
@@ -106,12 +106,13 @@ Item {
             u: tab.u
             hybrid: tab.has.both
             oneSided: !tab.has.battery            // petrol: litres an hour in each minute; ml to l/h is the same sum as Wh to kW
-            unit: !tab.has.battery ? "l/h" : five ? "kWh" : percent ? "%" : "kW"
+            readonly property var needle: detail.drive && tab.has.reach && !detail.drive.cused.length ? F.byNeedle(detail.drive) : null           // the e-2008 before Garage 2.1
+            unit: !tab.has.battery ? "l/h" : five ? "kWh" : percent ? "%" : needle ? "\u2248 kW" : "kW"
             under: five ? "per 100 km" : percent ? "drive power" : ""
             upColor: tab.has.battery ? Style.ambiance.color_power : Style.ambiance.color_orange
-            bars: detail.drive && tab.has.battery && detail.drive.from === "bars" && detail.drive.bars.length > 1 ? detail.drive.bars : null
-            drive: !detail.drive ? ({}) : {secs: detail.drive.secs, column: detail.drive.column, used: tab.has.battery ? detail.drive.cused : detail.drive.cml,
-                                           back: detail.drive.cback, byengine: detail.drive.cbyengine, up: detail.drive.cup, down: detail.drive.cdown, engine: []}
+            bars: detail.drive && tab.has.battery && detail.drive.max === undefined && detail.drive.bars.length > 1 ? detail.drive.bars : null
+            drive: !detail.drive ? ({}) : {secs: detail.drive.secs, column: detail.drive.column, used: needle ? needle.used : tab.has.battery ? detail.drive.cused : detail.drive.cml,
+                                           back: needle ? needle.back : detail.drive.cback, byengine: detail.drive.cbyengine, up: detail.drive.cup, down: detail.drive.cdown, engine: []}
         }
     }
 }

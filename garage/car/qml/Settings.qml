@@ -1,4 +1,4 @@
-// Settings: what electricity and petrol cost, and whether drives are recorded. Saved by helper.sh a moment after the last change.
+// Settings: what electricity and petrol cost, whether drives are recorded, and when the car asks for its cable. Saved by helper.sh a moment after the last change.
 import QtQuick 2.0
 import UiKit 1.0
 import "Format.js" as F
@@ -13,9 +13,8 @@ Page {
     readonly property var has: garage ? garage.has : Car.NOTHING
     title: "Settings"
 
-    Item {
+    QtObject {
         id: tab
-        anchors.fill: parent
         property real kwh: 0                      // 0 = nobody set it yet
         property real litre: 0
         property real lost: 12
@@ -23,6 +22,8 @@ Page {
         property bool changed: false
         property string said
         property bool good: true
+        property int limit: -1                    // %: below it the car asks for its cable when it is switched off. 0 = never, -1 = not read yet
+        property bool moved: false                // that one was changed
         // what the sliders reach, and where they begin as long as no price is set
         readonly property var scale_: money === "eur" ? ({kwh: [0.05, 1, 0.35], litre: [1, 2.5, 1.7]}) : ({kwh: [0.3, 4, 1.3], litre: [5, 12, 7.5]})
         readonly property string sign: money === "eur" ? "\u20ac" : "lei"
@@ -55,9 +56,51 @@ Page {
             if (page.reader.asking !== "") return
             page.reader.ask("record " + (on ? "on" : "off"), 10, function(ok, text) { tab.good = ok; tab.said = text })
         }
-        Timer { id: wait; interval: 1500; onTriggered: tab.save() }
-        Component.onDestruction: if (changed && (kwh || litre) && page.reader) page.reader.write("/tmp/garage/request", Date.now() + " " + wish() + " end\n")
+        // what the tile opens first: the start page, the page Live, or a design that was chosen on the page "Designs"
+        readonly property string first: page.garage ? page.garage.first : ""
+        readonly property var firsts: ["START PAGE", "LIVE"].concat(first && first !== "live" ? [first.toUpperCase()] : [])
+        function opens(name) {
+            if (page.reader.asking !== "") return
+            page.reader.ask("design " + name, 10, function(ok, text) { tab.good = ok; tab.said = text; if (ok) page.garage.first = name === "none" ? "" : name })
+        }
+        function remind(x) { limit = x; moved = true; said = ""; later.restart() }
+        function plug() { return "plug " + (limit ? limit : "off") }
+        function saveLimit() {
+            if (!moved) return
+            if (page.reader.asking !== "") { later.restart(); return }
+            moved = false
+            page.reader.ask(plug(), 10, function(ok, text) { tab.good = ok; tab.said = text; if (!ok) tab.readLimit() })
+        }
+        function readLimit() {
+            page.reader.read("/opt/garage/data/settings.txt", function(text) {
+                if (!page || tab.moved) return
+                var line = text.match(/(?:^|\n)plug=(\w+)/)
+                tab.limit = !line ? 35 : line[1] === "off" ? 0 : Number(line[1]) >= 0 && Number(line[1]) <= 99 ? Number(line[1]) : 35              // as the recorder reads it
+            })
+        }
+    }
+    Timer { id: wait; interval: 1500; onTriggered: tab.save() }
+    Timer { id: later; interval: 1500; onTriggered: tab.saveLimit() }
+    Component.onDestruction: if (reader) {
+        if (tab.changed && (tab.kwh || tab.litre)) reader.write("/tmp/garage/request", Date.now() + " " + tab.wish() + " end\n")
+        else if (tab.moved) reader.write("/tmp/garage/request", Date.now() + " " + tab.plug() + " end\n")
+    }
+    onReaderChanged: if (reader) tab.readLimit()
 
+    TabView {
+        id: tabs
+        anchors.fill: parent
+        buttonAreaVisible: false
+        initialIndex: 0
+        onCurrentIndexChanged: { if (wait.running) { wait.stop(); tab.save() } if (later.running) { later.stop(); tab.saveLimit() } }
+        tabs: [
+            Tab { name: "Prices"; showTabButton: page.has.known; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: prices },
+            Tab { name: "Garage"; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: own }
+        ]
+    }
+    onHasChanged: if (garage && !has.known) tabs.switchToTab(1)          // without a known car there is nothing to have a price
+
+    Component { id: prices; Item {
         Column {
             x: 25 * u; width: parent.width - 50 * u
             SettingsLine {
@@ -95,6 +138,38 @@ Page {
                 u: page.u; name: "Currency"
                 Choice { anchors { right: parent.right; verticalCenter: parent.verticalCenter } u: page.u; names: ["EUR", "LEI"]; chosen: tab.money === "eur" ? 0 : 1; onPicked: tab.currency(number ? "lei" : "eur") }
             }
+        }
+        Text1 {
+            x: 25 * u; y: (11 + 108 * (1 + (page.has.battery ? 2 : 0) + (page.has.engine ? 1 : 0))) * u; width: parent.width - 50 * u
+            size: 27 * u
+            elide: Text.ElideRight
+            color: tab.said && !tab.good ? Style.ambiance.color_orange : Style.ambiance.color_info
+            text: tab.said ? tab.said : "New prices count from today on. Older drives keep the price they were made with."
+        }
+    } }
+    Component { id: own; Item {
+        Column {
+            x: 25 * u; width: parent.width - 50 * u
+            SettingsLine {
+                visible: page.has.battery
+                u: page.u; name: "Remind me to plug in"; note: "at switch-off. Seen in Garage and designs"
+                Stepper {
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 700 * u; u: page.u
+                    from: 0; to: 80; step: 5; unit: "%"; zero: "OFF"
+                    known: tab.limit >= 0; value: Math.max(0, tab.limit)
+                    onMoved: if (tab.limit >= 0) tab.remind(value)
+                }
+            }
+            SettingsLine {
+                visible: page.has.battery
+                u: page.u; name: "Garage opens with"; note: "what you see first"
+                Choice {
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    u: page.u; wide: 210 * u; names: tab.firsts
+                    chosen: tab.first === "" ? 0 : tab.first === "live" ? 1 : 2
+                    onPicked: if (number < 2) tab.opens(number ? "live" : "none")
+                }
+            }
             SettingsLine {
                 u: page.u; name: "Record drives"; note: "for the pages \u201cDrives\u201d. Kept on the NAC only"
                 Choice {
@@ -106,13 +181,13 @@ Page {
             }
         }
         Text1 {
-            x: 25 * u; y: (11 + 108 * (1 + (page.has.known ? 1 : 0) + (page.has.battery ? 2 : 0) + (page.has.engine ? 1 : 0))) * u; width: parent.width - 50 * u
+            x: 25 * u; y: (11 + 108 * (1 + (page.has.battery ? 2 : 0))) * u; width: parent.width - 50 * u
             size: 27 * u
             elide: Text.ElideRight
-            color: tab.said && !tab.good ? Style.ambiance.color_orange : Style.ambiance.color_info
-            text: tab.said || !page.has.known ? tab.said : "New prices count from today on. Older drives keep the price they were made with."
+            color: tab.good ? Style.ambiance.color_info : Style.ambiance.color_orange
+            text: tab.said
         }
-    }
+    } }
     Connections { target: page.garage; ignoreUnknownSignals: true; onPricesChanged: tab.begin() }
     onGarageChanged: tab.begin()
 }

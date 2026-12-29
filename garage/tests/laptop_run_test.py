@@ -414,7 +414,7 @@ def part5(nac):
     nac.kept('two')
     (nac.s/'previous').unlink()
     code, said = nac.say('back')
-    ok('back, nothing noted: the newest kept one', (code, now(), 'The NAC has not noted which version was there before. This is the newest one kept on this PC.' in said, 'prove itself once more' in said), (0, KEPT.split(', ')[-1], True, False))      # it had a good start a version needs a good start before it is switched on
+    ok('back, nothing noted: the newest kept one', (code, now(), 'The NAC has not noted which version was there before. This is the newest one kept on this PC.' in said, 'prove itself once more' in said), (1, KEPT.split(', ')[-1], True, True))      # since 1.3 a version needs a good start before it is switched on
     nac.kept('two')
     (nac.s/'previous').write_text('0.7 (x)\n', newline='\n')
     code, said = nac.say('back')
@@ -442,12 +442,14 @@ def part6(nac):
     put(on, '2026-12', 1, 2)
     (on/'months.csv').write_text('# month\n2026-10;9;900.00;1.000;1.000;1.000;1.000;1.00;1\n2026-11;3;66.00;9.300;1.500;0.300;3.600;37.50;5400\n2026-12;2;43.00;6.200;1.000;0.200;2.400;25.00;3600\n', newline='\n')
     (on/'prices.csv').write_text('# from\n2026-11-01;1.10;7.10;12;lei\n', newline='\n')
+    cable = '1795500000;3600;40;60;10.0;;0:40,1800:50,3600:60'
+    (on/'charges.csv').write_text(f'# start\n{cable}\n', newline='\n')
     (on/'months.csv.new').write_text('half')
     for cut in ('700', '2560', '6000'):       # the second one exactly between two files
         code, said = nac.say('data', CUT_OUT=cut)
         ok(f'data, cut off after {cut} bytes', (code, 'The copy is not complete. Nothing on this PC was changed. Please try again.' in said, pc.exists(), 'Traceback' in said), (1, True, False, False))
     code, said = nac.say('data')
-    ok('data', (code, '5 drives, saved in' in said, sorted(f.name for f in pc.iterdir())), (0, True, ['drives-2026-11.csv', 'drives-2026-12.csv', 'log', 'months.csv', 'prices.csv']))
+    ok('data', (code, '5 drives, saved in' in said, sorted(f.name for f in pc.iterdir())), (0, True, ['charges.csv', 'drives-2026-11.csv', 'drives-2026-12.csv', 'log', 'months.csv', 'prices.csv']))
     all_months = nac.text(on/'months.csv')
     code, said = nac.say('data', 'back')
     ok('data back, nothing is missing', (code, 'Everything that is on this PC is on the NAC already.' in said), (0, True))
@@ -458,6 +460,8 @@ def part6(nac):
     put(on, '2026-12', 5, 6)
     (on/'months.csv').write_text('# month\n2026-12;2;51.00;6.200;1.000;0.200;2.400;25.00;3600\n', newline='\n')
     (on/'prices.csv').write_text('# from\n2026-12-20;1.40;7.90;12;lei\n', newline='\n')
+    later = cable.replace('1795500000', '1797500000')
+    (on/'charges.csv').write_text(f'# start\n{later}\n1797600000;60;4', newline='\n')           # the last one was cut off by a power cut
     nac.keep('emptied')
     code, said = nac.say('data', 'back', CUT='900')
     ok('data back, cut off on the way', (code, starts(on, '2026-12'), starts(on, '2026-11'), nac.left()), (1, [5, 6], [], []))
@@ -466,6 +470,7 @@ def part6(nac):
     has('data back: said', said, 'This puts 5 drives of this PC on the NAC of the 508 again', 'the drives are there')
     ok('data back: the sums of the months', nac.text(on/'months.csv').splitlines()[1:], all_months.splitlines()[1:3]+['2026-12;4;94.00;12.400;2.000;0.400;4.800;50.00;7200'])
     ok('data back: the prices of both', nac.text(on/'prices.csv').splitlines()[1:], ['2026-11-01;1.10;7.10;12;lei', '2026-12-20;1.40;7.90;12;lei'])
+    ok('data back: the charges of both, no half line', nac.text(on/'charges.csv').splitlines()[1:], [cable, later])
     code, said = nac.say('data', 'back')
     ok('data back twice: nothing more to do', (code, 'is on the NAC already' in said), (0, True))
     # a drive ends while the laptop works out what is missing
@@ -502,8 +507,53 @@ def part6(nac):
     ok('data and another word', (code, 'data, or data back' in said), (1, True))
 
 
+def part7(nac):
+    # ---- designs for the whole screen
+    here, there = nac.top/'garage/car/designs', nac.g/'designs'
+    def names():
+        return sorted(f.name for f in there.iterdir()) if there.is_dir() else []
+    nac.fresh()
+    code, said = nac.say('design')
+    ok('design, no Garage there', (code, 'Garage is not on this NAC' in said and '  horizon' in said), (0, True))
+    nac.say('install')
+    version = nac.text(nac.g/'run/version')
+    ok('design: comes with the installation, whole', (names(), sorted(f.name for f in (there/'horizon').iterdir()) == sorted([f.name for f in (here/'horizon').iterdir()]+['files.md5'])), (['horizon'], True))
+    ok('design: not on the list of what has to be whole', 'designs/' in nac.text(nac.g/'installed'), False)
+    shutil.copytree(here/'horizon', here/'aurora')
+    about = (here/'aurora/about.json').read_text(encoding='utf-8').replace('Horizon', 'Aurora')
+    (here/'aurora/about.json').write_text(about, encoding='utf-8', newline='\n')
+    code, said = nac.say('design', 'add', 'aurora', CUT='90000')
+    ok('design add, cut off on the way', (code, names(), nac.left(), 'the files did not arrive complete, nothing was changed' in said), (1, ['horizon'], [], True))
+    code, said = nac.say('design', 'add', 'aurora')
+    ok('design add', (code, names(), nac.text(there/'aurora/about.json') == about.strip(), nac.left()), (0, ['aurora', 'horizon'], True, []))
+    has('design add: said', said, 'Nothing restarts', 'designs on this NAC: aurora horizon', 'when Garage is opened the next time')
+    code, said = nac.say('design')
+    has('design: both lists', said, 'On this PC:\n  aurora\n  horizon', 'aurora\n  horizon\n  the page Designs is not switched on')
+    code, said = nac.say('design', 'remove', 'aurora')
+    ok('design remove', (code, names(), (here/'aurora').is_dir()), (0, ['horizon'], True))
+    code, said = nac.say('design', 'remove', 'aurora')
+    ok('design remove twice', (code, 'there is no design aurora on this NAC' in said), (1, True))
+    nac.say('design', 'add', 'aurora', BREAK='hup')
+    ok('design add, the connection breaks off: the NAC finishes it', until(lambda: not nac.busy.exists() and names() == ['aurora', 'horizon']), True)
+    nac.say('install')
+    ok('a new design is no other version of Garage', nac.text(nac.g/'run/version'), version)
+    (here/'aurora/Main.qml').write_text('import QtQuick 2.0\nItem { function f() { var r = new XMLHttpRequest() } }\n')
+    nac.say('design', 'remove', 'aurora')
+    code, said = nac.say('design', 'add', 'aurora')
+    ok('a design that may not go to a car stays here', (code, names(), 'can not go to a car' in said and 'reads or sends something by itself: XMLHttpRequest' in said), (1, ['horizon'], True))
+    code, said = nac.say('install')
+    ok('and Garage is installed without it', (code, names(), 'The design aurora stays here' in said), (0, ['horizon'], True))
+    for words in (('add',), ('add', '../qml'), ('add', 'horizon;reboot'), ('remove', '.'), ('remove', '..'), ('move', 'horizon'), ('add', 'nothing-here')):
+        code, said = nac.say('design', *words)
+        ok(f'design {words}: refused', (code, names()), (1, ['horizon']))
+    nac.fresh()
+    nac.say('install', '1.8')
+    code, said = nac.say('design', 'add', 'horizon')
+    ok('design add over a version that has none', (code, names(), 'This version of Garage has no designs yet' in said, nac.left()), (1, [], True, []))
+
+
 def main():
-    parts = {'1': part1, '2': part2, '3': part3, '4': part4, '5': part5, '6': part6}
+    parts = {'1': part1, '2': part2, '3': part3, '4': part4, '5': part5, '6': part6, '7': part7}
     chosen = sys.argv[1:] or list(parts)
     if len(chosen) > 1:                                         # side by side: they wait most of the time
         running = [subprocess.Popen([sys.executable, '-X', 'utf8', __file__, p], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for p in chosen]

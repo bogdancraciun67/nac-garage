@@ -63,7 +63,7 @@ fs.readFileSync(path.join(__dirname, "powertrain.csv"), "utf8").split(/\r?\n/).f
 })
 const has = conf => { const h = Car.of(conf); return Object.keys(h).filter(k => h[k] === true).join(" ") }
 ok("the 508", [has({car: "508"}), Car.of({car: "508"}).name, Car.of({car: "508"}).carline], ["known engine battery both massage", "508 Hybrid", 30])
-ok("the e-2008", [has({car: "e2008"}), Car.of({car: "e2008"}).name, Car.of({car: "e2008"}).carline], ["known battery climate", "e-2008", 25])
+ok("the e-2008", [has({car: "e2008"}), Car.of({car: "e2008"}).name, Car.of({car: "e2008"}).carline], ["known battery climate map", "e-2008", 25])
 ok("a petrol car", [has({powertrain: "petrol"}), Car.of({powertrain: "petrol"}).name], ["known engine stopStart", "Petrol"])
 ok("another hybrid: no massage, no pictures of this car", [has({powertrain: "hybrid"}), Car.of({powertrain: "hybrid"}).carline], ["known engine battery both", 0])
 ok("nobody knows: nothing at all, also not the 508's massage", [has({car: "508", powertrain: "electric"}), has({}), Car.NOTHING.name], ["", "", "Car not known"])
@@ -116,6 +116,8 @@ ok("a drive before the gauge was kept", parts(F.splitDrive({used: 5, back: 1, se
 ok("downhill: the motor gave more than it took, no parts in %", [parts(F.splitDrive({used: 2, back: 1.5, secs: 1800, gauge: 20}, c)), F.part(F.splitDrive({used: 2, back: 1.5, secs: 1800, gauge: 20}, c), "heat")], [[0.5, -0.9, 1.2, 0.2], undefined])
 ok("no drive", parts(F.splitDrive({}, c)), [undefined, undefined, undefined, undefined])
 ok("about", [F.about(1.26, 1, "kW"), F.about(undefined, 1, "kW")], ["\u2248 1.3 kW", "--"])
+ok("how full the battery is", [{soc: 51, socabout: 40}, {socabout: 51}, {}, {soc: 0}].map(x => [F.level(x), F.levelText(x), F.percent(x)]), [[51, "51", "51 %"], [51, "\u2248 51", "\u2248 51 %"], [undefined, "--", "--"], [0, "0", "0 %"]])
+ok("charging, and little left", [F.charging({}), F.charging({charge: {on: 0}}), F.charging({charge: {on: 1}}), F.low({}), F.low({soc: 15}), F.low({soc: 16}), F.low({soc: 30, remind: 35}), F.low({socabout: 9})], [false, false, true, false, true, false, true, true])
 // the reader's lines: with and without the two new fields at the end
 const line = "1766400000;1900;1800;20.00;5.000;1.000;0.000;0.000;0;0.00;0;0;80;72;4.0;48;-31;;0.0;0.000;0.000;;60;100,200;10,20;0,0;0,0"
 ok("a drive with the gauge", [F.drives(line + ";20.000;40,35\n", true)[0].gauge, F.drives(line + ";20.000;40,35\n", true)[0].cgauge], [20, [40, 35]])
@@ -149,16 +151,33 @@ ok("which sums are \"at least\"", [F.full([[50, 0, 250, 0], [50, 1, null, 79], [
 ok("the sign before a sum", [[{from: "bars", full: [1, 0]}, 0], [{from: "bars", full: [1, 0]}, 1], [{from: "power", full: [1, 1]}, 0], [{}, 0]].map(x => F.least(...x)), ["\u2265 ", "", "", ""])
 ok("one value at the end of its scale", [F.upTo({898: 50}, 898, 0, "kWh/100 km"), F.upTo({898: 22}, 898, 0, "kWh/100 km"), F.upTo({904: 500}, 904, 1, "kWh/100 km"), F.upTo({911: 19}, 911, 0, "x"), F.upTo({}, 898, 0, "x")],
     ["\u2265 50 kWh/100 km", "22 kWh/100 km", "\u2265 50.0 kWh/100 km", "19 x", "--"])
-// the live bar's two scales
+// ---- the e-2008: its kW and kWh are worked out (reader/energy.h). The line of its first recorded drive (28 December 2026)
+const counted = "1798491869;654;350;1.93;1.034;0.257;0.000;0.000;0;1.93;0;0;50;50;3.1;;;0;1.90;0.853;0.258;0:101/0.0,3:496/1.9;60;0,0,0,22,173;0,0,0,5,37;;0,0,0,0,0;1.949;6,44,2,7,9;200;-50;1.65;0.00;0;50/5//276/5,44/15/0/1639/5;0,0,0,5,32;0,0,0,1,5;0,0,0,115,431;120;0;0;1.95;101;-27\n"
+const w = F.drives(counted, true)[0]
+ok("worked out: what a drive has", [w.from, w.used, w.back, w.max, w.min, w.nmax, w.sure, w.cused.length], ["counter", 1.034, 0.257, 101, -27, 200, 1.95, 5])
+near("worked out: kWh for 100 km, for the whole way", F.per100(w), 100 * (1.034 - 0.257) / 1.93)
+ok("worked out: every sum with it says so, and its bars at the top do not count", [F.least({...w, sure: 1}, 0), F.least(w, 1), F.sum([w, half0()]).about, F.least(F.sum([w, half0()]), 0), F.sum([w]).full], ["\u2248 ", "\u2248 ", 1.93, "\u2248 ", [0, 0]])
+function half0() { return {km: 4, used: 1, back: 0.1, from: "power"} }
+ok("worked out: what the car's counter vouches for has no sign, and as long as it says nothing it is about", [F.least(w, 0), F.least({...w, km: 0.2, sure: 0.2}, 0), F.perText(w), F.perText({...w, sure: 0.5}, "kWh/100 km")], ["", "\u2248 ", "40.3", "\u2248 40.3 kWh/100 km"])
+ok("the car's own average counts, wherever a drive is shown", [F.perText({...w, avg: 40.4}), F.perText({...w, avg: 50}, "kWh/100 km"), F.per100({km: 0.5, used: 0.1, from: "counter", avg: 12.3}), F.perText({km: 0.2, used: 0.1, from: "counter"})], ["40.4", "\u2265 50.0 kWh/100 km", 12.3, "--"])
+ok("... and no page works it out by itself", fs.readdirSync(qml).filter(n => /\.qml$/.test(n) && /F\.per100\(|, 904, /.test(fs.readFileSync(path.join(qml, n), "utf8"))), ["HistoryTab.qml", "Home.qml"])
+ok("worked out: \"at least\" says more than \"about\"", F.least(F.sum([w, {km: 3, barkm: 2, used: 1, from: "bars", full: [1, 0]}]), 0), "\u2265 ")
+const mix = F.months("2026-12;3;40;6;1;0;0;40;4000;31.5;0;0;12.50\n2026-11;3;40;6;1;0;0;40;4000;31.5;0;0\n")
+ok("worked out: a month from its file", [mix["2026-12"].about, F.least(mix["2026-12"], 0), F.least(mix["2026-11"], 0), F.sum([mix["2026-12"], mix["2026-11"]]).about], [12.5, "\u2248 ", "", 12.5])
+ok("kW as text", [{kw: 12, edge: 0}, {kw: 50, edge: 1}, {kw: -50, edge: 1}, {kw: 12.4, about: 1}, {kw: 4.23, about: 1}, {kw: -9.96, about: 1}, {kw: -0.04, about: 1}, {}].map(x => F.kw(x)), ["12", "> 50", "< \u221250", "\u2248 12", "\u2248 4.2", "\u2248 \u221210", "\u2248 0.0", "--"])
+ok("kW as text, without a minus sign", [{kw: -12, edge: 0}, {kw: -50, edge: 1}, {kw: -4.23, about: 1}, {}].map(x => F.kw(x, true)), ["12", "> 50", "\u2248 4.2", "--"])
+ok("worked out, split: it adds up", parts(F.splitNow({kw: 12.4, about: 1, speed: 60, gauge: 50, climate: c})), [12.4, 9, 3, 0.4])
+// the live bar's three scales
 const livebar = fs.readFileSync(path.join(qml, "LiveBar.qml"), "utf8")
-const place = (percent, x) => {
+const place = (percent, x, about) => {
     const at = livebar.indexOf("    function place("), code = livebar.slice(at, livebar.indexOf("\n    }", at) + 6), points = /points: (percent \? .*?\]\]) *\/\//.exec(livebar.replace(/: \[\[-50, 0\], \[0, 0.5\], \[50, 1\]\]/, m => m))[1]
-    const b = {width: 1200, percent}
+    const b = {width: 1200, percent, about}
     b.points = vm.runInNewContext(points, b)
     return vm.runInNewContext(code + "\nplace(" + x + ")", b)
 }
 ok("the bar in kW: 0 in the middle, both ends, nothing beyond", [-50, -25, 0, 25, 50, 70, -70].map(x => place(false, x)), [0, 300, 600, 900, 1200, 1200, 0])
 ok("the bar in %: charging a third, then up to 200", [-50, -25, 0, 50, 100, 150, 200, 250, -60].map(x => place(true, x)), [0, 200, 400, 600, 800, 1000, 1200, 1200, 0])
+ok("the bar in kW worked out: a quarter for what is won back, up to 100", [-30, -15, 0, 25, 50, 100, 120, -40].map(x => place(false, x, true)), [0, 150, 300, 525, 750, 1200, 1200, 0])
 const old = "# m\n2025-11;1;1;1;1;1;1;1;1\n2024-02;1;1;1;1;1;1;1;1\n"
 ok("months to look into: also far back, over New Year", F.lastMonths(old, new Date(2026, 0, 5)), ["2026-01", "2025-12", "2025-11", "2024-02"])
 ok("months to look into: nothing kept yet", F.lastMonths("", new Date(2026, 11, 24)), ["2026-12", "2026-11"])
@@ -330,6 +349,18 @@ ok("508: electric, slowing down, both, rolling", [moment("508", {motor: 1, needl
     [[1, "Driving", "Electric"], [2, "Slowing the car", "Winning back"], [1, "Driving", "Engine and motor"], [0, "Off", "Rolling"]])
 ok("508: the engine charges, and the engine slows down with the motor", [moment("508", {motor: 3, engine: 1, needle: 4, flow: 3, speed: 10}), moment("508", {motor: 3, engine: 1, needle: -20, flow: 2, speed: 40, rate: 30})], [[3, "Charging", "Engine is charging"], [3, "Slowing the car", "Winning back"]])
 
+// ---- the e-2008 never shows the needle's %, which goes to 200 (29 December 2026: "makes no sense")
+{
+    const own = {climate: {pieces: 3}, needle: 140, speed: 60}
+    ok("who counts its own kW", [F.counted(own), F.counted({climate: {steps: 2}}), F.counted({})], [true, false, false])
+    ok("no kW at this moment: none, not the needle", [F.powerNow(own, null), F.powerNow({...own, plug: 1}, null).doing, F.powerNow({needle: 140, speed: 60}, null).unit], [{value: 0, unit: "kW", text: "--", doing: "Standing", more: ""}, "At the cable", "%"])
+    ok("highest and lowest: kW, also for a drive kept by Garage 2.0", [F.ends({max: 71, min: -28}, {from: "counter"}, true), F.ends({nmax: 140, nmin: -50}, {from: "bars"}, true), F.ends({nmax: 140, nmin: -50}, {from: "bars"}, false), F.ends({max: 20, min: -9}, {from: "power"}, false)],
+        ["\u2248 71 \u00b7 \u221228 kW", "\u2248 70 \u00b7 \u221228 kW", "140 \u00b7 \u221250 %", "20 \u00b7 \u22129 kW"])
+    const old = F.byNeedle({column: 60, cup: [40, 40, 0], cdown: [0, 10, 0], cm: [1000, 333.333, 0]})          // 60 and 20 km/h
+    ok("its minutes: 40 % at 60 km/h are 20 kW, at 20 km/h half of it", [old.used.map(x => Math.round(x * 3.6 / 60 * 10) / 10), old.back.map(x => Math.round(x * 3.6 / 60 * 10) / 10)], [[20, 10, 0], [0, 3.3, 0]])
+    ok("the pages that show a % of the drive power ask first", ["NowTab.qml", "Course.qml"].map(n => /property bool kw: live\.kw !== undefined \|\| F\.counted\(live\)/.test(fs.readFileSync(path.join(qml, n), "utf8"))), [true, true])
+}
+
 // ---- kW from the needle, by hand: 508, Electric 32 kW at 100 %, 77 at 200; Hybrid 81 at 125; a km of range won is 0.18 kWh
 {
     const scale = Car.of({car: "508"}).scale, kw = (more, s) => F.driving(Object.assign({engine: 0, mode: 7, needle: 0, rate: 0}, more), s === undefined ? scale : s)
@@ -371,8 +402,8 @@ const page = name => fs.readFileSync(path.join(qml, name + ".qml"), "utf8")
 const colours = {ambiance: {color_charge: "won", color_power: "used", color_orange: "petrol"}}
 const thisDrive = (car, d) => {                   // what "This drive" says of it: beside the blue square, and in the row "Electric"
     const t = page("DriveTab"), tab = {d, hybrid: car === "508", known: true, counted: d.used !== undefined, net: rowOf(t, "readonly property real net: ", {F, d})}
-    const at = t.indexOf("text: tab.hybrid ? \"Battery: \""), row = t.indexOf("[\"Electric\", ")
-    return [vm.runInNewContext("(" + t.slice(at + 6, t.indexOf(" }\n", at)) + ")", {F, tab}), vm.runInNewContext(t.slice(row, t.indexOf("],\n", row) + 1), {F, tab})[1]]
+    const at = t.indexOf("text: \"Battery: \""), row = t.indexOf("[\"Electric\", ")
+    return [car === "e2008" ? rowOf(t, "readonly property string consumption: ", {F, d, known: true}) : vm.runInNewContext("(" + t.slice(at + 6, t.indexOf(" }\n", at)) + ")", {F, tab}), vm.runInNewContext(t.slice(row, t.indexOf("],\n", row) + 1), {F, tab})[1]]
 }
 const totals = (car, list, cost) => {             // the row of sums in "History", and what stands behind "kWh per day"
     const t = page("HistoryTab"), at = t.indexOf("property var items: ") + 20, has = Car.of({car}), total = F.unknown(F.sum(list))
@@ -382,7 +413,7 @@ const totals = (car, list, cost) => {             // the row of sums in "History
 // an electric car without kW: 9.8 km, its bars reach to 4.98 km and say 20 used, 5 won back
 const half = {start: day("2026-12-25T10:00:00"), km: 9.8, ekm: 9.8, barkm: 4.98, used: 0.996, back: 0.249, byengine: 0, from: "bars", full: [0, 0], moving: 900}
 near("kWh/100 km only for the way the bars are for", F.per100(half), 15)
-ok("the same on This drive, in the list and in History", [thisDrive("e2008", half)[0], cells("e2008", half)[3], totals("e2008", [half])[0][3]], ["15.0 kWh/100 km", "15.0", "15.0 kWh/100 km"])
+ok("the same on This drive, in the list and in History", [thisDrive("e2008", half)[0], cells("e2008", half)[3], totals("e2008", [half])[0][3]], ["15.0", "15.0", "15.0 kWh/100 km"])
 ok("a drive without any bar adds its km to the distance only", totals("e2008", [half, {km: 3.2, ekm: 3.2, litres: 0}]), [["0.2 kWh", "1 kWh", "13 km", "15.0 kWh/100 km"], ", for 5 of 13 km"])
 ok("with kW the whole way counts", [F.per100(Object.assign({}, half, {from: "power"})).toFixed(3), totals("e2008", [Object.assign({}, half, {from: "power"})])[1]], [(74.7 / 9.8).toFixed(3), ""])
 ok("no energy, no average", [F.per100({km: 5, from: undefined}), F.per100(Object.assign({}, half, {barkm: 0.6})), cells("e2008", {start: 1, km: 5, bars: [], full: [0, 0]})[3], totals("e2008", [{km: 5}])[0]],
@@ -421,6 +452,14 @@ ok("empty months are no drives", F.sum([F.months(kept12)["2026-12"], F.sum([]), 
 ok("a chart in which won back was at its top", [F.fives([[30, 20, 0, 900, 5]], 1).overDown, F.fives([[30, 20, 0, 40, 5]], 1).overDown, F.fives([[50, 3, 0, 900, 5]], 1).overDown], [true, false, false])
 // a hybrid whose engine put more into the battery than the motor took; and the car's own share, which began anew when the ignition was off for a minute
 const filled = Object.assign({}, kept, {used: 1.0, back: 1.5, full: [0, 0]})
+const own508 = {start: 1, km: 13.47, ekm: 13.47, used: 4.041, back: 0.376, byengine: 0, starts: 0, enginesecs: 0, from: "counter", sure: 13.19, avg: 27.2, full: [0, 0]}
+ok("the 508's own number, as on its energy page", thisDrive("508", own508)[0], "Battery: 3.7 kWh \u00b7 27.2 kWh/100 km")
+ok("... not when the petrol engine drove too", thisDrive("508", Object.assign({}, own508, {avg: undefined, starts: 1, enginesecs: 40, sure: 6}))[0], "Battery: \u2248 3.7 kWh")
+{
+    const line = Array(44).fill("0"); line[0] = "1766400000"; line[3] = "13.47"; line[4] = "4.041"; line[5] = "0.376"; line[15] = line[16] = ""; line[34] = "30/2/0/2000/5,28/1/0/3000/5"; line[41] = "13.19"; line[42] = line[43] = ""
+    const d = F.drives(line.join(";") + "\n", true)[0]
+    ok("a kept drive of the 508: no kW, its number, and its bars for the chart", [d.from, d.sure, d.max, d.min, F.fixed(F.per100(d), 1), d.bars.length], ["counter", 13.19, undefined, undefined, "27.2", 2])
+}
 ok("the battery gained: the same number on three pages", [thisDrive("508", filled)[0], cells("508", filled)[2], totals("508", [filled])[0][1]], ["Battery: \u22120.5 kWh", "\u22120.5", "\u22121 kWh"])
 ok("electric: the same share on three pages", [thisDrive("508", kept)[1], cells("508", kept)[4], totals("508", [kept])[0][4]], ["55 % \u00b7 6.6 km", "55 %", "55 % \u00b7 7 km"])
 ok("no page takes the car's own share for the drive", fs.readdirSync(qml).filter(x => /\.qml$/.test(x) && /\.share\b/.test(page(x.slice(0, -4)))), [])
@@ -451,7 +490,7 @@ ok("the list: the tab is closed while the first month is being read", months(0),
 
 for (const name of fs.readdirSync(qml).filter(x => /\.qml$/.test(x) && x !== "Home.qml" && x !== "Reader.qml"))
     for (const m of fs.readFileSync(path.join(qml, name), "utf8").matchAll(/reader\.(?:read|json)\([^\n]*?function\(\w+\) \{([^\n]*)\n([^\n]*)/g))
-        ok(`${name}: an answer that comes too late (${m[0].slice(0, 60)})`, /if \((!?tab\b|x && page\b)/.test(m[1] + m[2]), true)
+        ok(`${name}: an answer that comes too late (${m[0].slice(0, 60)})`, /if \((?:x && |!)?(tab|page|stage|bands|past|course)\b/.test(m[1] + m[2]) && fs.readFileSync(path.join(qml, name), "utf8").includes("id: " + RegExp.$1 + "\n"), true)
 
 // ---- what the 508 says about its drive mode and its tyres (four recordings, 24 and 26 December 2026): signal 481 always says Hybrid, and nothing ever comes about the tyres
 {
@@ -479,5 +518,65 @@ for (const name of fs.readdirSync(qml).filter(x => /\.qml$/.test(x) && x !== "Ho
 // ---- numbers and times, as before
 ok("numbers", [F.fixed(12860), F.fixed(-18), F.fixed(-0.04, 1), F.fixed(undefined), F.fixed(1.35, 2)], ["12 860", "\u221218", "0.0", "--", "1.35"])
 ok("a value nobody can read yet is not shown", [F.value({488: 81}, 488), F.value({486: 130}, 486), F.value({486: 255}, 486)], [undefined, 90, undefined])
+// ---- what drives the car now, for Horizon and the page "Live"
+{
+    const scale = {modes: {7: [[0, 0], [100, 32], [200, 77]]}, km: 0.18}, now = (live, s) => { const x = F.powerNow(live, s); return [x.value, x.text, x.unit, x.doing, x.more] }
+    ok("power: worked out for the e-2008", [now({kw: 12.34, about: 1, flow: 1}), now({kw: 3.14, about: 1, flow: 1}), now({kw: -9.26, about: 1, flow: 2}), now({kw: 0, about: 1, flow: 0})],
+        [[12.34, "\u2248 12", "kW", "Using", ""], [3.14, "\u2248 3.1", "kW", "Using", ""], [-9.26, "\u2248 \u22129.3", "kW", "Winning back", ""], [0, "\u2248 0.0", "kW", "Nothing used", ""]])
+    ok("power: as the car says it, at the end of its scale, by the engine, at a cable", [now({kw: 21, flow: 1}), now({kw: 50, edge: 1, flow: 1}), now({kw: -8, flow: 3}), now({kw: -7, flow: 4})],
+        [[21, "21", "kW", "Using", ""], [50, "\u2265 50", "kW", "Using", ""], [-8, "\u22128", "kW", "Charged by the engine", ""], [-7, "\u22127", "kW", "Charging", ""]])
+    ok("power: from the needle of the 508", [now({needle: 63, engine: 0, mode: 7, speed: 40}, scale), now({needle: -30, engine: 0, mode: 7, speed: 40, rate: 60}, scale), now({needle: 0, engine: 0, mode: 7, speed: 40}, scale), now({needle: 0, engine: 0, mode: 7, speed: 0}, scale)],
+        [[63, "\u2248 20", "kW", "Electric", "needle 63 %"], [-30, "\u2248 \u221211", "kW", "Winning back", "needle \u221230 %"], [0, "\u2248 0", "kW", "Rolling", "needle 0 %"], [0, "\u2248 0", "kW", "Standing", "needle 0 %"]])
+    ok("power: with its engine only the needle's %", [now({needle: 23, engine: 1, motor: 1, speed: 40, mode: 7}, scale), now({needle: 23, engine: 1, motor: 0, speed: 40, mode: 7}, scale), now({needle: 9, engine: 1, flow: 3, speed: 0, mode: 7}, scale)],
+        [[23, "23", "%", "Engine and motor", "of the drive power"], [23, "23", "%", "Petrol engine", "of the drive power"], [9, "9", "%", "Engine is charging", "of the drive power"]])
+}
+// ---- the landscape: the last minutes second by second (Near.js), and its shape (Land.js)
+const Near = load("Near.js"), Land = load("Land.js"), n0 = Near.empty()
+const live_ = (secs, needle, engine, more) => Object.assign({drive: {secs: secs}, needle: needle, engine: engine}, more)
+ok("seconds: only when there is something", [Near.add(n0, {}, false), Near.add(n0, live_(1), false), Near.add(n0, live_(1, 5, 0), false), Near.add(n0, live_(1, 9, 0), false), Near.add(n0, live_(2, -4, 1), false)], [false, false, true, false, true])
+ok("seconds: what is kept", n0, {t: [1, 2], used: [5, 0], back: [0, 4], gauge: [0, 0], engine: [0, 1]})
+const nk = Near.empty()
+Near.add(nk, {drive: {secs: 7}, kw: 12.5, gauge: 30}, true); Near.add(nk, {drive: {secs: 8}, kw: -9.2, wins: 11, gauge: 30}, true); Near.add(nk, {drive: {secs: 9}, kw: -5}, true)
+ok("seconds: won back is what the motor gives, heating and all the rest is used", nk, {t: [7, 8, 9], used: [12.5, 1.8000000000000007, 0], back: [0, 11, 5], gauge: [30, 30, 0], engine: [0, 0, 0]})
+const fromFile = {secs: 9, kw: 1, used: [3, 4, 5], back: [0, 1, 0], gauge: [7, 7, 8]}
+ok("seconds: the recorder's file", Near.of(fromFile, true), {t: [7, 8, 9], used: [3, 4, 5], back: [0, 1, 0], gauge: [7, 7, 8], engine: [0, 0, 0]})
+ok("seconds: of a petrol engine", Near.of({secs: 2, kw: 0, used: [3, 4], back: [0, 1], engine: [1, 0]}, false), {t: [1, 2], used: [3, 4], back: [0, 1], gauge: [0, 0], engine: [1, 0]})
+ok("seconds: another unit, damaged, nothing there", [Near.of(fromFile, false), Near.of({secs: 9, kw: 1, used: [1, 2], back: [1]}, true), Near.of(null, true), Near.of({secs: 0, kw: 1, used: [], back: []}, true)].map(x => x.t.length), [0, 0, 0, 0])
+const na = Near.of(fromFile, true); ok("seconds: the page goes on where the recorder stopped", [Near.add(na, {drive: {secs: 9}, kw: 6}, true), Near.add(na, {drive: {secs: 10}, kw: 6, gauge: 9}, true), na.t, na.used, na.gauge], [false, true, [7, 8, 9, 10], [3, 4, 5, 6], [7, 7, 8, 9]])
+for (let i = 3; i < 5000; i++) Near.add(n0, live_(i, i % 100, 0), false)
+ok("seconds: never more than a quarter of an hour and a minute", [n0.t.length <= Near.MOST + 61, n0.t.length >= Near.MOST, n0.t[n0.t.length - 1], Object.keys(n0).every(k => n0[k].length === n0.t.length)], [true, true, 4999, true])
+Near.add(n0, live_(1, 7, 0), false); ok("seconds: another drive begins anew", n0, {t: [1], used: [7], back: [0], gauge: [0], engine: [0]})
+near("landscape: where a moment is, and back", Land.age(Land.place(300, 1800), 1800), 300)
+ok("landscape: the start is on the left, now on the right", [Land.place(1800, 1800), Land.place(0, 1800)], [0, 1])
+ok("landscape: the last five of thirty minutes get more than a quarter of the room", Land.place(300, 1800) < 0.75, true)
+const flat = Near.empty(); for (let i = 0; i <= 600; i++) Near.add(flat, live_(i, i < 300 ? 40 : -20, i < 300 ? 1 : 0, {gauge: i < 300 ? 50 : 10}), false)
+const l1 = Land.shape(flat, {}, 600, 301), mid = Math.round(Land.place(300, 600) * 300)
+ok("landscape: 40 % before, 20 % back after, the engine before, half of the heating before", [l1.up[20], l1.down[20], l1.engine[20], l1.heat[20], l1.up[295], l1.down[295], l1.engine[295], l1.heat[295], l1.up.length], [40, 0, 1, 50, 0, 20, 0, 10, 301])
+ok("landscape: the change is where it was", [l1.up[mid - 3], l1.up[mid + 3]], [40, 0])
+ok("landscape: the engine's part", Land.runs(l1.engine).length === 1 && Land.runs(l1.engine)[0][0] === 0 && Math.abs(Land.runs(l1.engine)[0][1] - mid) <= 2, true)
+const l2 = Land.shape(Near.empty(), {column: 60, up: [10, 20, 30, 40], down: [0, 0, 5, 5], engine: [0, 0, 100, 100]}, 240, 101)
+ok("landscape: no seconds: the minutes, a straight line between them", [l2.up[0], l2.up[100], Math.round(l2.up[Math.round(Land.place(150, 240) * 100)])], [10, 40, 20])
+const c1 = Land.columnsOf({column: 60, used: [100, 500], back: [50, 0], byengine: [0, 100], engine: [0, 100], gauge: [20, 30]})
+ok("landscape: Wh in a minute are kW on average", [c1.side, c1.up.map(Math.round), c1.down.map(Math.round), c1.engine, c1.heat], [60, [6, 30], [3, 6], [0, 1], [20, 30]])
+ok("landscape: nothing there, nothing drawn", [Math.max(...Land.shape(Near.empty(), {}, 500, 50).up), Math.max(...Land.shape(Near.empty(), {}, 0, 50).up)], [0, 0])
+const few = Land.shape({t: [0, 1, 2, 3], used: [0, 10, 20, 30], back: [0, 0, 0, 0], gauge: [0, 0, 0, 0], engine: [0, 0, 0, 0]}, {}, 3, 301).up, steps = few.slice(1).map((x, i) => Math.abs(x - few[i]))
+ok("landscape: the first seconds are a slope, no stairs", Math.max(...steps) < 3, true)
+const round = Land.smooth([0, 0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0], 5)
+near("landscape: rounding adds nothing and loses nothing", round.reduce((a, b) => a + b, 0), 10)
+ok("landscape: the scale holds everything", [Land.top(false, 0), Land.top(false, 51), Land.top(false, 999), Land.top(true, 10), Land.top(true, 10.1), Land.top(true, 80), Land.top(true, 999)], [50, 100, 200, 10, 20, 100, 100])
+ok("landscape: names of moments that never lie on one another", [90, 400, 1200, 5000, 16000].every(now => { const p = Land.times(now).slice(1).map(x => Land.place(x[0], now)); return p.every((x, i) => x > 0.22 && x < 0.93 && (!i || x - p[i - 1] > 0.15)) }), true)
+ok("landscape: how it names them", [Land.times(1200), Land.times(4000), Land.times(330)].map(l => l.map(x => x[1])), [["start", "5 min ago", "1 min ago"], ["start", "30 min ago", "15 min ago", "5 min ago"], ["start", "1 min ago"]])
+ok("landscape: an older drive from its first to its last minute", Land.whole({column: 60, up: [1, 2, 3]}, 5), [1, 1.5, 2, 2.5, 3])
+{   // kept drives have other names for their columns: one of the 508 (needle), one of the e-2008 (Wh)
+    const names = vm.runInNewContext("[" + /var DRIVE = \[([^\]]*)\]/.exec(fs.readFileSync(path.join(qml, "Format.js"), "utf8"))[1] + "]")
+    const line = more => names.map((n, i) => n in more ? more[n] : i < 10 ? 0 : "").join(";")
+    const kept = F.drives([line({start: 1, secs: 180, km: 3, column: 60, cup: "10,20,30", cdown: "0,5,0"}), line({start: 2, secs: 180, km: 3, column: 60, max: 60, cused: "100,200,300", cback: "0,50,0"})].join("\n"), true)
+    ok("landscape: kept drives, in % and in Wh", [Land.whole(kept[1], 3), Land.whole(kept[0], 3).map(Math.round)], [[10, 20, 30], [6, 12, 18]])
+}
+// Qt has these names itself: a property of that name keeps the whole page from being loaded, also on the car
+const own_ = /\bproperty\s+\w+\s+(top|bottom|left|right|baseline|horizontalCenter|verticalCenter|data|parent|children|resources|states|transitions|state|layer|smooth|clip)\b/g
+const everyPage = fs.readdirSync(qml).map(f => path.join(qml, f)).concat(fs.readdirSync(path.join(qml, "../designs")).flatMap(d => fs.readdirSync(path.join(qml, "../designs", d)).map(f => path.join(qml, "../designs", d, f)))).filter(f => f.endsWith(".qml"))
+ok("no property with a name of Qt itself", everyPage.filter(f => own_.test(fs.readFileSync(f, "utf8"))).map(f => path.basename(f)), [])
+
 console.log(`${checks} checks, ${bad ? bad + " FAILED" : "ALL PASSED"}`)
 process.exit(bad ? 1 : 0)

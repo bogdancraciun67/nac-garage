@@ -12,7 +12,8 @@ Page {
     property var status: ({})
     readonly property bool adjust: garage !== null && garage.part("adjust")
     title: "Mods"
-    note: garage && garage.mods.length && !garage.warning ? "nac_unchained \u00b7 " + M.running(garage.mods) + " on" : ""
+    taken: garage ? garage.taken : 0
+    note: garage && garage.mods.length && !garage.warning && !garage.won ? "nac_unchained \u00b7 " + M.running(garage.mods) + " on" : ""
 
     Timer {                                       // what Garage's reader itself takes from the NAC
         interval: 10000; repeat: true; running: page.reader !== null && page.reader.running; triggeredOnStart: true

@@ -8,31 +8,38 @@
  *   RUN/live.json    what moves: drive power, speed, the numbers of this drive     } only while a Garage page is open:
  *   RUN/car.json     every value it knows, raw                                     } the open page touches RUN/watch every
  *   RUN/drive.json   this drive, one column a minute                               } few seconds, nothing is written otherwise
+ *   RUN/near.json    its last quarter of an hour, one value a second (near.h)      }
  *   RUN/sport.json   speed, times, force: only while the page "Sport" is open, then instead of live.json (sport.h)
  *   RUN/motion       "SECONDS stands|moves|unknown", once a second while a page is open: helper.sh only changes a mod while the car stands
+ *   RUN/remind       only while it counts: switched off with less in the battery than the owner's limit, and no cable in (moments.h)
  *   RUN/reader.json  once a minute: still alive, how many messages, what it costs, lowest and highest 12 V, load of the NAC
  *   DATA/drives-YYYY-MM.csv   finished drives, one line each
  *   DATA/months.csv           one line per month, worked out from the month's drives
  *   DATA/current.bin          the drive that is not finished yet, in case the power goes (at most every 5 minutes); held1.bin ... held4.bin: ended ones that
  *                             wait for room. One that is damaged or of another version is set aside as *.old, never read and never deleted here
+ *   DATA/charges.csv          one line for each time at the cable (moments.h)
  *   DATA/best.csv             the best times of the page "Sport"
  *   DATA/climate.txt          what the car's gauge for heating and climate means in kW (climate.h)
+ *   DATA/battery.txt          battery level and range that were last known together (early.h)
+ *   DATA/energy.txt           what the e-2008's needle and gauge mean in kW, as far as it was learned (energy.h)
+ *   DATA/cell.txt             about how warm its battery was the last time (cell.h)
  *
- * The first letter in RUN/watch says what the open page needs: l live.json, c also car.json, d also drive.json, s sport.json,
+ * The first letter in RUN/watch says what the open page needs: l live.json, c also car.json, d also drive.json, b both of them, s sport.json,
  * x the page was closed just now. With "record=off" in DATA/settings.txt no drives are kept, and while no page is open the
  * device is closed: then nothing is read at all.
  *
  * Which drive is it? After a start the NAC's clock first shows the time of its last run, the right one comes later. So the car's own clock
  * (message 276, once a second) says how long the car stood, and a drive gets its date when it ends.
  *
- * garaged [-d DEVICE] [-r RUN-FOLDER] [-D DATA-FOLDER] [-c CONFIG]
+ * garaged [-d DEVICE] [-r RUN-FOLDER] [-D DATA-FOLDER] [-c CONFIG] [-a PROGRAM THAT ASKS]
  * garaged --replay messages.txt | --raw copies.bin   a log instead of the car (tests): ends with the log. With -e EPOCH the
  *         clock comes from the log, with -k 1 it stops as if the power went: the drive stays open. With -s 1 the page "Sport" is open.
- *         With -w 1 it waits for the car's clock, as in the car. "-e 4000000000 --replay /dev/null" only closes the open drive (garage.sh).
+ *         With -w 1 it waits for the car's clock, as in the car, and with -u SECONDS the NAC has run for so long. "-e 4000000000 --replay /dev/null" only closes the open drive (garage.sh).
  *
  * Not every car fills in every value. The 508 always sends 0 as its battery's power (24 December 2026): that value only counts when it
  * was something else for a good part of the drive. What is there instead: the needle of the cluster in %, the range won per hour, and the
- * car's own bars, one every five minutes (or as set on its page), from which the kWh of a drive come then.
+ * car's own bars, one every five minutes (or as set on its page), from which the kWh of a drive come then. The e-2008 leaves it at 0 too; its kW and
+ * kWh are worked out from the needle and from the car's own average (energy.h).
  *
  * Sums as in tools/nac-probe-kit/pc/drive.py (tested there and here with simulated drives, and with the first recorded drive of the 508).
  */
@@ -55,7 +62,7 @@
 #include "fields.h"
 
 enum { COLUMNS = 600, TRACK = 2200, BARS = 6, MODES = 16, KEPT = 288 };      /* KEPT: the car's own bars of one drive, 24 hours of them */
-#define VERSION 5
+#define VERSION 8
 #define DATE 1735689600.0   /* 1 January 2025: a clock before that was never set */
 #define CLOSE 4e9           /* -e with this: no clock at all, only close the open drive */
 #define WARM 70             /* degrees: below this the engine counts as cold */
@@ -110,17 +117,27 @@ struct drive {
     double gauge_s, gauge_t;       /* heating and climate: % x seconds, and for how many seconds the % was known */
     double bar_km, bar_used, bar_back, shift_t, km_bar;         /* the car's own bars, counted by the way driven */
     int bars, odd, shift_ok, kept, full[2];                      /* full: bars at the top of their scale, used and won back: that sum is "at least" then */
+    double net, done, from;                                      /* the e-2008's energy in Wh (energy.h): of this drive, of its earlier ignitions, how much it already was since the ignition when the drive began */
+    double back_wh, high, low;                                   /* won back; highest and lowest kW */
+    double way, way0, wh0;                                       /* ... where the car's counters stood when this was saved: metres since the ignition (0 = not known), and where its average began */
+    int average, off;                                            /* its average, 0.1 kWh/100 km, if that is for this whole drive, else 0; the ignition was off when this was saved */
+    double part_km, sure_done, sure_km;                          /* km since the ignition came on; km that the car's counter vouches for */
+    int counted;                                                 /* the 508: net and back_wh are filled in (plug.h) */
+    double ign_km; int ign_engine;                               /* the 508: how many km there were when the ignition came on; saved: the engine has run since then */
     struct bar bar[KEPT];          /* every bar that closed during this drive, oldest first, also while the car stood */
     double col_s;                  /* length of a column, doubles when the row is full */
     int cols, moved;
     struct column col[COLUMNS];    /* must stay last: only the used ones are saved */
 };
 static struct drive d;
+static struct { int on; double m, m0, wh0, wh, done, from, part, sure, odo, ign_km; int engine; } go;             /* energy.h: the counters of a drive that goes on after a restart of the NAC */
+static int renewed;                                              /* ... and the ignition of the e-2008 has come on anew: for its own energy page that is a new drive, so it is one here too */
 static float track[TRACK];         /* km every 10 s, to look back for the bars; not saved */
 static double last_t = -1, v_was, still_since = -1, live_t = -1;
 static double acc, acc_v, acc_t = -1;                             /* km/h a second, over at least half a second */
 static double pending_t = -1, pending_km;
 static double paused = -1;         /* since when the ignition is off */
+static int switched;               /* the ignition is off */
 static int seen_petrol, petrol_was, learned;                    /* learned: sign of earlier drives */
 static int wheel_was = -1;                                      /* the wheel counter at the last step, -1 = not seen */
 static double ml_t[64], ml_v[64]; static int ml_n;              /* petrol of the last seconds, for "petrol now" */
@@ -217,7 +234,10 @@ static struct column *column(void) {
     return d.col + k;
 }
 
+static void stretch_new(void);
+static double energy_since(void);
 static void new_drive(void) {
+    stretch_new();
     memset(&d, 0, sizeof d);
     d.size = sizeof d; d.version = VERSION;
     d.odo0 = d.odo1 = d.soc0 = -1; d.top = -99; d.col_s = 60; d.shift_t = -1; d.car_min = d.share = -1;
@@ -228,6 +248,8 @@ static void new_drive(void) {
     pending_t = -1; still_since = -1; ml_n = 0;
     wheel_was = seen[F_METRES] ? (int)val[F_METRES] : -1;
     keeping = record;
+    go.on = 0;
+    d.from = energy_since();
 }
 
 /* ---- the car's own bars (Energy > Statistics): one every 5 minutes, or 10, 30, 60 as set there, in whole kWh/100 km ---- */
@@ -243,6 +265,7 @@ static double km_then(double secs) {                             /* km at an ear
     double a = track[i], b = (i + 1) * 10 <= d.secs ? track[i + 1] : d.km;
     return a + (b - a) * (k - i);
 }
+static void plug_bar(double at, double period, double km, int used, int back);
 static void one_bar(double km, int used, int back, int petrol) {
     if (!d.kept && km < 0.01) return;                            /* the list begins where the car began to move */
     if (d.kept < KEPT) {
@@ -265,6 +288,7 @@ static void close_bar(double at, double km_at) {                 /* at: seconds 
         for (int k = 5; k > 0; k--) if (at > k * period) one_bar(km_then(at - k * period) - km_then(at - (k + 1) * period), used[k], back[k], petrol[k]);
         d.km_bar = km_then(at - period);
     }
+    plug_bar(at, period, km_at - fmax(d.km_bar, d.ign_km), used[0], back[0]);          /* what was driven before the ignition came on is counted already */
     one_bar(km_at - d.km_bar, used[0], back[0], petrol[0]);
     if (!d.bars) d.bars = 1;
     d.shift_t = at; d.shift_ok = 1; d.km_bar = km_at;
@@ -279,6 +303,14 @@ static int powertrain(void) {
     return by_name == UNKNOWN || by_name == k ? k : UNKNOWN;     /* two answers that do not fit: none */
 }
 static double gauge(void);
+static void energy_step(struct column *c, double dt, double step);
+static void energy_break(void);
+static int energy_car(void);
+static int energy_on(void);
+static void energy_resume(void);
+static void stretch(double t, double dt, double v);
+static void plug_now(void);
+static int plug_due;                                             /* the five minutes are over: plug_now() has been called, the bar itself comes in a moment */
 /* ---- time passes, with the values as they were ---- */
 static int engine_runs(void) {
     if (kind == ELECTRIC) return 0;
@@ -337,6 +369,7 @@ static void advance(double t) {
     }
     d.engine_was = on;
     if (kw && abs(kw) < 50 && (v > 0 || kind == ELECTRIC)) d.kw_alive += dt;                  /* +-50 proves nothing: a byte nobody filled in reads as -50 */
+    energy_step(c, dt, step);
     double pct = needle();
     if (pct > -99) {
         if (pct > 0) c->up += (float)(pct * dt); else c->down -= (float)(pct * dt);
@@ -359,12 +392,14 @@ static void advance(double t) {
         if (!on) d.pull += kw * (v - v_was);                     /* speeding up takes energy: tells what plus means */
         if (class != 3) { if (kw > d.kw_max) d.kw_max = kw; if (kw < d.kw_min) d.kw_min = kw; }
     }
+    stretch(t, dt, v);
     if (gauge() >= 0) { d.gauge_s += gauge() * dt; d.gauge_t += dt; c->gauge += (float)(gauge() * dt); }
     if (v > 0 || known(F_SPEED)) v_was = v;
     if (seen[F_MODE] && val[F_MODE] < MODES) { d.mode_s[val[F_MODE]] += dt; d.mode_km[val[F_MODE]] += step; }
     for (int i = (int)(d.secs / 10); i > 0 && i < TRACK && track[i] == 0; i--) track[i] = (float)d.km;         /* track[0] stays 0 */
     if (pending_t >= 0 && d.secs - pending_t >= SETTLE) { close_bar(pending_t, pending_km); pending_t = -1; }
     double period = bar_seconds();
+    if (d.shift_ok && !plug_due && d.secs - d.shift_t >= period) { plug_now(); plug_due = 1; }
     if (pending_t < 0 && d.shift_ok && d.secs - d.shift_t >= period + SETTLE && v > 0) close_bar(d.shift_t + period, km_then(d.shift_t + period));   /* a new bar that equals the others */
 }
 
@@ -382,7 +417,7 @@ static void changed_bars(const unsigned long long *old, const unsigned char *had
         }
         if (whole && change) { any = 1; moved |= shift; }
     }
-    if (moved && pending_t < 0 && (!d.shift_ok || d.secs - d.shift_t > bar_seconds() / 2)) { pending_t = d.secs; pending_km = d.km; }        /* sooner than that it is a late part of the last one */
+    if (moved && pending_t < 0 && (!d.shift_ok || d.secs - d.shift_t > bar_seconds() / 2)) { pending_t = d.secs; pending_km = d.km; plug_now(); }        /* sooner than that it is a late part of the last one */
     else if (any && !moved && pending_t < 0) d.odd++;
 }
 
@@ -400,7 +435,14 @@ static struct tm *here(time_t t) {                               /* the time on 
     return localtime(&t);
 }
 #include "sport.h"
+#include "early.h"
 #include "climate.h"
+#include "energy.h"
+#include "plug.h"
+static void plug_now(void) { plug.then[0] = plug.tail[0]; plug.then[1] = plug.tail[1]; }
+#include "moments.h"
+#include "cell.h"
+#include "near.h"
 static int sporting;                                             /* the page "Sport" is open */
 
 static void message(double t, int id, const unsigned char *data, int size) {
@@ -422,9 +464,10 @@ static void message(double t, int id, const unsigned char *data, int size) {
             acc = acc_t < 0 || t - acc_t > 5 ? 0 : (speed() - acc_v) / (t - acc_t);
             acc_v = speed(); acc_t = t;
         }
-        if (f == F_METRES) wheel_step();
-        if (f == F_ODO && known(f)) odometer((double)x);
-        if (f == F_SOC && known(f)) { if (d.soc0 < 0) d.soc0 = (double)x; d.soc1 = (double)x; }
+        if (f == F_METRES) { wheel_step(); energy_wheel((int)x); }
+        if (f == F_AVERAGE) energy_average((int)x);
+        if (f == F_ODO && known(f)) { energy_resume(); odometer((double)x); }
+        if (f == F_SOC && known(f)) level((double)x);
         if (f == F_AUX && x <= 100 && x != NO_VALUE) gauge_moves = 1;
         if (f == F_SHARE) d.share = known(f) ? (int)x : -1;
         if (f == F_TEMP && known(f)) { d.temp_sum += (double)x * 0.5 - 40; d.temp_n++; }
@@ -481,7 +524,7 @@ static void feed(const unsigned char *p, int n) {                /* the device g
 }
 
 /* ---- the results ---- */
-struct result { double km, fit, used, back, engine, plug, litres, ekm, etime; int power, max, min; };
+struct result { double km, fit, used, back, engine, plug, litres, ekm, etime; int power, about, max, min; };          /* about: the kWh are worked out: 1 energy.h, 2 plug.h, which has no kW */
 static struct result results(void) {
     struct result r;
     double best = best_km(), odo = d.odo1 > d.odo0 ? d.odo_at + (d.odo1 - d.odo0) * 0.1 : best;          /* one that stands still says nothing */
@@ -491,8 +534,11 @@ static struct result results(void) {
     r.fit = d.km > 0 ? r.km / d.km : 1;
     r.power = kw_real() && d.kw_s >= 60;
     if (r.power) { r.used = raw_sum(u); r.back = d.e[b][0] + d.e[b][1]; r.engine = d.e[b][2]; r.plug = d.e[b][3]; }
+    else if (energy_on() || d.high > 0) { r.about = 1; r.back = d.back_wh / 1000; r.used = fmax(0, (d.average ? d.average * r.km : d.net) / 1000 + r.back); }
+    else if (d.counted) { r.about = 2; r.back = d.back_wh / 1000; r.used = fmax(0, (d.average ? d.average * r.km : d.net) / 1000 + r.back); }
     else { r.used = (d.bar_used + (USED_BEFORE ? 0 : d.bar_back)) * r.fit; r.back = d.bar_back * r.fit; }             /* what the engine put in is not known in kWh then */
     r.max = u ? -d.kw_min : d.kw_max; r.min = u ? -d.kw_max : d.kw_min;
+    if (r.about == 1) { r.max = (int)lround(d.high); r.min = (int)lround(d.low); }
     r.litres = d.ml / 1000;
     r.ekm = (d.km - d.engine_km) * r.fit;
     r.etime = d.moving > 0 ? 1 - d.engine_moving / d.moving : -1;
@@ -516,13 +562,20 @@ static void live(double t, int on_line) {
     /* 0 nothing, 1 using, 2 won back, 3 charged by the engine, 4 charging while it stands (cable) */
     if (power_known()) put(",\"kw\":%d,\"edge\":%d,\"flow\":%d", kw, abs(kw) >= 50,
                          !kw ? 0 : kw > 0 ? 1 : engine_runs() ? (slowing(t) ? 2 : 3) : v > 0 ? 2 : 4);
-    else if (pct > -99) put(",\"flow\":%d", pct < 0 && v > 0 ? 2 : charged && won_by() ? 3 : motor() == 1 ? 1 : 0);
+    else if (energy_on()) {                                      /* worked out: energy.h. 0 at a cable: nothing to say */
+        double is = charging() ? -cable_kw() : en.kw;
+        if (is || !(charging() || cable())) put(",\"kw\":%.1f,\"about\":1", is);
+        if (en.down > 0) put(",\"wins\":%.1f", en.down);            /* kW won back, before what heating and all the rest take of it */
+        put(",\"flow\":%d", charging() ? 4 : is > 0 ? 1 : is < 0 && v > 0 ? 2 : 0);
+    } else if (pct > -99) put(",\"flow\":%d", pct < 0 && v > 0 ? 2 : charged && won_by() ? 3 : motor() == 1 ? 1 : 0);
     if (pct > -99) put(",\"needle\":%.1f", pct);                  /* % of drive power, as the cluster shows it */
     if (motor() >= 0) put(",\"motor\":%d", motor());
     if (known(F_WON)) put(",\"rate\":%d", charged ? 2 * (int)val[F_WON] : 0);             /* km of range won per hour */
     if (power_known() && v > 5) put(",\"per100\":%.0f", kw * 100 / v);
+    else if (energy_on() && en.kw && v > 5) put(",\"per100\":%.0f", en.kw * 100 / v);
     if (known(F_SPEED)) put(",\"speed\":%.0f", v);
     if (known(F_SOC)) put(",\"soc\":%d", (int)val[F_SOC]);
+    else if (level_about() > 0) put(",\"socabout\":%d", level_about());
     if (kind != ELECTRIC) put(",\"engine\":%d", engine_runs());
     if (petrol >= 0) put(",\"lh\":%.1f", petrol);
     if (petrol >= 0 && v > 5) put(",\"l100\":%.1f", petrol * 100 / v);
@@ -530,13 +583,25 @@ static void live(double t, int on_line) {
     put(",\"barmin\":%.0f", bar_seconds() / 60);                  /* the car's own bars: one in so many minutes */
     if (known(F_TEMP)) put(",\"temp\":%.1f", val[F_TEMP] * 0.5 - 40);
     if (seen[F_CHARGE]) put(",\"charging\":%d", val[F_CHARGE] == 1);
+    if (seen[F_IGNITION] || seen[F_PHASE]) put(",\"off\":%d", switched);
+    if (seen[F_PLUG]) put(",\"plug\":%d", (int)val[F_PLUG]);        /* the cluster's cable lamp: 0 off, 1 on, 2 flashing */
+    if (reminding) put(",\"remind\":%d", limit);
+    stretch_live();
+    charge_live(t);
     if (gauge() >= 0) put(",\"gauge\":%.0f", gauge());            /* heating and climate, % of the car's own gauge */
+    if (cell.on) put(",\"cell\":%.1f", cell.temp);               /* the battery's temperature, worked out (cell.h) */
     if (cl.ok) put(",\"climate\":{\"full\":%.2f,\"off\":%.0f,\"base\":%.2f,\"baseoff\":%.1f,\"steps\":%d}", 100 * cl.scale, cl.off, cl.base, cl.base_off, cl.steps);
+    else if (energy_on())                                        /* from the first moment on; "off" says how rough it still is */
+        put(",\"climate\":{\"full\":%.2f,\"off\":%.0f,\"base\":%.2f,\"baseoff\":%.1f,\"pieces\":%d}", 100 * fit.x[5], 200 * fit.off[5] / fit.x[5], fit.x[4], 2 * fit.off[4], fit.n);
     else if (kind == ELECTRIC) put(",\"climate\":{\"steps\":%d}", cl.steps);
-    if (kw_real()) put(",\"max\":%d,\"min\":%d", r.max, r.min);
+    if (kw_real() || r.about == 1) put(",\"max\":%d,\"min\":%d", r.max, r.min);
     if (d.needle_ok) put(",\"nmax\":%.0f,\"nmin\":%.0f", d.needle_max, d.needle_min);
     put(",\"drive\":{\"moved\":%d,\"km\":%.2f,\"secs\":%.0f,\"moving\":%.0f", d.moved, r.km, d.secs, d.moving);
     if (r.power) put(",\"used\":%.3f,\"back\":%.3f,\"byengine\":%.3f,\"from\":\"power\"", r.used, r.back, r.engine);
+    else if (r.about) {
+        put(",\"used\":%.3f,\"back\":%.3f,\"from\":\"counter\",\"sure\":%.2f", r.used, r.back, d.sure_km);
+        if (d.moved && en.average > 0 && !renewed && (r.about == 1 || (en.m - en.m0 >= 350 && !plug.petrol && !d.done && !d.from && !en.m0))) put(",\"avg\":%.1f", en.average / 10.0);             /* kWh/100 km, the very number of the car's own energy page. 50: or more */
+    }
     else if (d.bar_km > 0) put(",\"used\":%.3f,\"back\":%.3f,\"from\":\"bars\",\"barkm\":%.2f,\"full\":[%d,%d]", r.used, r.back, d.bar_km * r.fit, d.full[0], d.full[1]);
     if (r.power && d.bars) put(",\"barused\":%.3f,\"barback\":%.3f,\"barkm\":%.1f", d.bar_used * r.fit, d.bar_back * r.fit, d.bar_km * r.fit);
     if (kind != ELECTRIC && seen_petrol) put(",\"litres\":%.3f", r.litres);
@@ -553,7 +618,9 @@ static void all_values(double t) {
     len = 0;
     put("{\"t\":%.1f,\"v\":{", t);
     for (int f = 0, n = 0; f < FIELDS; f++) if (seen[f]) put("%s\"%d\":%llu", n++ ? "," : "", FIELD[f].number, val[f]);
-    put("}}\n");
+    put("}");
+    if (level_about() > 0) put(",\"socabout\":%d", level_about());
+    put("}\n");
     write_file(run_dir, "car.json", out, len, 0);
 }
 static void row(const char *name, int what, const char *open, const char *close) {      /* one value of all columns */
@@ -583,7 +650,7 @@ static void columns_file(void) {
     static const char *name[9] = {",\"used\":", ",\"back\":", ",\"byengine\":", ",\"ml\":", ",\"m\":", ",\"engine\":", ",\"gauge\":", ",\"up\":", ",\"down\":"};
     len = 0;
     put("{\"secs\":%.0f,\"column\":%.0f", d.secs, d.col_s);
-    for (int k = 0; k < 9; k++) if (k < 3 ? power_known() || kw_real() : k < 6 || (k == 6 ? d.gauge_t >= 1 : d.needle_ok)) row(name[k], k, "[", "]");      /* no kW, no Wh */
+    for (int k = 0; k < 9; k++) if (k < 3 ? power_known() || kw_real() || energy_on() : k < 6 || (k == 6 ? d.gauge_t >= 1 : d.needle_ok)) row(name[k], k, "[", "]");      /* no kW, no Wh */
     put(",\"bars\":["); bar_list("[%s,%s,%s,%.0f,%d]", ","); put("]}\n");
     write_file(run_dir, "drive.json", out, len, 0);
 }
@@ -604,13 +671,14 @@ static int save(void) {                                          /* the open dri
     return ok;
 }
 static void save_current(void) {
-    climate_save();
+    if (record) { climate_save(); early_save(); energy_save(); cell_save(); }
     if (!d.moved || !keeping || undecided) return;
     d.wall = wall(); d.car_min = car_min;
+    d.way = en.sure > 0 ? en.m : 0; d.way0 = en.m0; d.wh0 = en.wh0; d.off = switched; d.ign_engine = plug.petrol;
     save();
 }
-#define MONTH_HEAD "# month;drives;km;used kWh;recovered kWh;kWh from the engine;litres;electric km;seconds;km that the kWh are for;the car's own bars at the top of their scale: used;recovered\n"
-#define DRIVE_HEAD "# start;seconds;moving;km;used kWh;recovered kWh;kWh from the engine;litres;engine seconds;electric km;starts;cold starts;battery % at start;at end;outside;max kW;min kW;electric % as the car counts;bar km;bars used;bars recovered;modes (mode:seconds/km);column seconds;used Wh;recovered Wh;from the engine Wh;petrol ml;heating and climate, % of the gauge x hours;the same %;highest drive power %;lowest;range won by slowing down km;by the engine km;seconds of it;the car's own bars (used/recovered in kWh per 100 km/petrol in 0.1 l per 100 km/metres/minutes);drive power above 0 %;below 0 %;metres;the NAC's clock then, minutes from UTC;of the bars that the kWh come from, at the top of their scale (then it is at least so much): used;recovered\n"
+#define MONTH_HEAD "# month;drives;km;used kWh;recovered kWh;kWh from the engine;litres;electric km;seconds;km that the kWh are for;the car's own bars at the top of their scale: used;recovered;km of drives whose kWh are worked out\n"
+#define DRIVE_HEAD "# start;seconds;moving;km;used kWh;recovered kWh;kWh from the engine;litres;engine seconds;electric km;starts;cold starts;battery % at start;at end;outside;max kW;min kW;electric % as the car counts;bar km;bars used;bars recovered;modes (mode:seconds/km);column seconds;used Wh;recovered Wh;from the engine Wh;petrol ml;heating and climate, % of the gauge x hours;the same %;highest drive power %;lowest;range won by slowing down km;by the engine km;seconds of it;the car's own bars (used/recovered in kWh per 100 km/petrol in 0.1 l per 100 km/metres/minutes);drive power above 0 %;below 0 %;metres;the NAC's clock then, minutes from UTC;of the bars that the kWh come from, at the top of their scale (then it is at least so much): used;recovered;the kWh are worked out (energy.h), so many km of them vouched for by the car's own counter;highest kW, about;lowest\n"
 static const char *started(char *month, char *name) {            /* the drive's start: as text "SECONDS;", its month, and the month's file */
     static char text[24];
     time_t start = (time_t)(d.wall - d.secs - d.pause);
@@ -620,11 +688,11 @@ static const char *started(char *month, char *name) {            /* the drive's 
     sprintf(name, "drives-%s.csv", month);
     return text;
 }
-struct month { int drives, there; long end; double x[13]; };     /* there: the drive that was asked for is in it; end: of the last whole line; x: sums of a line's first ten numbers, of the km that its kWh are for, and of the bars at the top */
+struct month { int drives, there; long end; double x[14]; };     /* there: the drive that was asked for is in it; end: of the last whole line; x: sums of a line's first ten numbers, of the km that its kWh are for, of the bars at the top, and of the km with kWh that are worked out */
 static int read_month(const char *name, const char *start, struct month *m) {         /* 0: the file cannot be read */
     char cell[24];
     int n = 0, k = 0, good = 1, same = 0;                        /* k: which field of the line this is */
-    double x[13] = {0};
+    double x[14] = {0};
     long at = 0;
     memset(m, 0, sizeof *m);
     FILE *f = fopen(path(data_dir, name), "rb");
@@ -640,12 +708,13 @@ static int read_month(const char *name, const char *start, struct month *m) {   
         if (k == 15 && n) x[10] = x[3];                          /* a highest power in kW: the kWh come from it, for the whole way */
         if (k == 18 && !x[10]) x[10] = is;                       /* else from the car's bars, for as far as they went */
         if (k == 39 || k == 40) x[k - 28] = is;
+        if (k == 41 && n) x[10] = x[13] = x[3];                  /* worked out, for the whole way */
         k++; n = 0;
         if (c == ';') continue;
         m->end = at;
         if (k > 10 && good) {                                    /* else the head, or no drive */
             m->drives++; m->there |= same;
-            for (int i = 0; i < 13; i++) m->x[i] += x[i];
+            for (int i = 0; i < 14; i++) m->x[i] += x[i];
         }
         memset(x, 0, sizeof x); k = same = 0; good = 1;
     }
@@ -684,14 +753,15 @@ static void drive_line(const char *start) {
     put(";%.2f;%.3f;%.3f;", d.bar_km * r.fit, d.bar_used * r.fit, d.bar_back * r.fit);
     for (int m = 0, n = 0; m < MODES; m++) if (d.mode_s[m] >= 1) put("%s%d:%.0f/%.1f", n++ ? "," : "", m, d.mode_s[m], d.mode_km[m] * r.fit);
     put(";%.0f", d.col_s);
-    for (int k = 0; k < 4; k++) if (k == 3 || r.power) row(";", k, "", ""); else put(";");             /* no kW, no Wh */
+    for (int k = 0; k < 4; k++) if (k == 3 || r.power || (r.about == 1 && k < 2)) row(";", k, "", ""); else put(";");             /* no kW, no Wh */
     if (d.gauge_t >= 1) { put(";%.3f", d.gauge_s / 3600); row(";", 6, "", ""); } else put(";;");
     if (d.needle_ok) put(";%.0f;%.0f", d.needle_max, d.needle_min); else put(";;");
     if (d.won[0] + d.won[1] > 0) put(";%.2f;%.2f;%.0f;", d.won[0], d.won[1], d.gen_s); else put(";;;;");
     bar_list("%s/%s/%s/%.0f/%d", ",");
     if (d.needle_ok) { row(";", 7, "", ""); row(";", 8, "", ""); } else put(";;");
     row(";", 4, "", "");
-    put(";%d;%d;%d\n", zone_at((time_t)atof(start)), r.power ? 0 : d.full[0], r.power ? 0 : d.full[1]);
+    put(";%d;%d;%d", zone_at((time_t)atof(start)), r.power || r.about ? 0 : d.full[0], r.power || r.about ? 0 : d.full[1]);
+    if (r.about == 1) put(";%.2f;%d;%d\n", d.sure_km, r.max, r.min); else if (r.about) put(";%.2f;;\n", d.sure_km); else put(";;;\n");
 }
 static int keep_drive(void) {                                    /* one line in the month's file, read again; then the month's sum. 0: it could not be written */
     char month[16], name[40], line[400];
@@ -707,8 +777,8 @@ static int keep_drive(void) {                                    /* one line in 
     }
     int found = 0;
     char sums[240];
-    snprintf(sums, sizeof sums, "%s;%d;%.2f;%.3f;%.3f;%.3f;%.3f;%.2f;%.0f;%.2f;%.0f;%.0f\n", month, m.drives, m.x[3], m.x[4], m.x[5], m.x[6], m.x[7], m.x[9], m.x[1],
-             m.x[10], m.x[11], m.x[12]);
+    snprintf(sums, sizeof sums, "%s;%d;%.2f;%.3f;%.3f;%.3f;%.3f;%.2f;%.0f;%.2f;%.0f;%.0f;%.2f\n", month, m.drives, m.x[3], m.x[4], m.x[5], m.x[6], m.x[7], m.x[9], m.x[1],
+             m.x[10], m.x[11], m.x[12], m.x[13]);
     len = 0;
     put("%s", MONTH_HEAD);
     FILE *f = fopen(path(data_dir, "months.csv"), "rb");
@@ -808,11 +878,16 @@ static void take_up(void) {                                      /* after a rest
     if (fabs(by_nac - away) <= 60) away = by_nac;                /* the car's clock only has minutes. If they agree: to the second */
     if (d.wall < DATE && now >= DATE) d.wall = wall_fixed < CLOSE && car_min >= 0 && away > 0 ? now - away : now;       /* the NAC did not know the date then */
     d.shift_ok = 0;                                              /* the way back in time (track) is gone */
+    double done = d.done, from = d.from, part = d.part_km, sure = d.sure_done;
+    d.done = d.net; d.from = 0; d.sure_done = d.sure_km; d.part_km = 0;            /* as if the ignition had been off in between; energy_resume() knows better in a moment */
     keeping = 1;
-    if (away < 0 || away > stand_min * 60 || !record || (read_month(name, started(month, name), &m) && m.there)) { if (!finish(d.wall)) hold(d.wall); return; }
+    if (away < 0 || away > stand_min * 60 || !record || (energy_car() && d.off) || (read_month(name, started(month, name), &m) && m.there)) { if (!finish(d.wall)) hold(d.wall); return; }
+    d.average = 0;                                               /* it goes on: energy_step() has it again when it fits the whole of it */
     d.pause += away;                                             /* the same drive */
     if (known(F_SOC)) d.soc1 = (double)val[F_SOC];
-    if (known(F_ODO)) odometer((double)val[F_ODO]);
+    if ((energy_car() || (d.counted && !d.off)) && d.way > 0 && d.odo1 >= 0) { go.on = 1; go.m = d.way; go.m0 = d.way0; go.wh0 = d.wh0; go.wh = d.net - done + from; go.done = done; go.from = from; go.part = part; go.sure = sure; go.odo = d.odo1; go.ign_km = d.ign_km; go.engine = d.ign_engine; }
+    d.ign_km = d.km;                                             /* energy_resume() knows better in a moment */
+    if (known(F_ODO)) { energy_resume(); odometer((double)val[F_ODO]); }
 }
 
 /* ---- once a second ---- */
@@ -830,24 +905,36 @@ static int watched(double mono, char *what) {                    /* an open page
 }
 static void second(double t) {                                   /* what the drive itself needs; the same with a log and in the car */
     static double saved = -1, again = -1;
+    asked();
     if (undecided && (car_min >= 0 || ++undecided > 10)) take_up();      /* its clock comes once a second; without it the NAC's own has to do */
-    if (speed() > 3) d.moved = 1;
+    if (speed() > 3) d.moved = went = 1;
     if (speed() > 0 || still_since < 0) still_since = t;
     int off = (seen[F_IGNITION] && val[F_IGNITION] == 0) || (seen[F_PHASE] && (val[F_PHASE] == 0 || val[F_PHASE] == 2));
-    if (!off) paused = -1;
-    else if (paused < 0) { paused = t; d.shift_ok = 0; save_current(); }          /* whether the car counts its five minutes on is not known: the next bar is only one that is seen */
-    if (d.moved && t - still_since > stand_min * 60 && !finish(wall()) && !hold(wall())) still_since = t;       /* could not be kept: again after the same time */
-    else if (!d.moved && d.secs > stand_min * 60) new_drive();   /* parked with the ignition on: not a drive */
+    switched = off;
+    if (!off) {
+        if (paused >= 0 && !undecided && !d.moved && energy_unmoved()) new_drive();      /* parked and heated, off, and on again */
+        paused = -1; remind(0);
+    }
+    else if (paused < 0) { switched_off(); paused = t; d.shift_ok = 0; save_current(); }          /* whether the car counts its five minutes on is not known: the next bar is only one that is seen */
+    if (renewed && !undecided) { renewed = 0; if (finish(wall()) || hold(wall())) still_since = t; else d.average = 0; }      /* could not be kept: then it goes on as one */
+    int own = energy_on() && !off && !silent;                    /* the e-2008 with its ignition on: its own average goes on while it stands, and so does the drive */
+    if (own) still_since = t;                                    /* the ten minutes begin when it goes off */
+    if (d.moved && !own && t - still_since > stand_min * 60 && !finish(wall()) && !hold(wall())) still_since = t;       /* could not be kept: again after the same time */
+    else if (!d.moved && !own && !(plugin() && !off && !silent) && d.secs > stand_min * 60) { energy_unmoved(); new_drive(); }       /* parked with the ignition on: not a drive. For the e-2008 it is: its own average counts the heating before the first metre too */
     if (saved < 0 || saved > t) saved = t;
     if (d.moved && !off && t - saved >= 300) { save_current(); saved = t; }
     if (holding && (again < 0 || again > t || t - again >= 60)) { again = t; held_again(); }
+    if (reminding && (cable() || charging())) remind(0);
+    charge_second(t);
     climate_second(t);
+    cell_second();
+    near_second();
 }
 
 static void settings(void) {
     char line[200];
     FILE *f = fopen(config, "rb");
-    car[0] = said[0] = 0;
+    car[0] = said[0] = 0; may_ask = 1;
     while (f && fgets(line, sizeof line, f)) {
         char *e = strchr(line, '=');
         if (line[0] == '#' || !e) continue;
@@ -856,6 +943,7 @@ static void settings(void) {
         if (!strcmp(line, "car")) snprintf(car, sizeof car, "%.11s", e);
         if (!strcmp(line, "powertrain")) snprintf(said, sizeof said, "%.11s", e);
         if (!strcmp(line, "power_plus")) sign_set = !strcmp(e, "using") ? 1 : !strcmp(e, "charging") ? -1 : 0;
+        if (!strcmp(line, "ask")) may_ask = strcmp(e, "off") != 0;
         if (!strcmp(line, "stand_minutes") && atof(e) >= 1) stand_min = atof(e);
     }
     if (f) fclose(f);
@@ -863,8 +951,11 @@ static void settings(void) {
     f = fopen(path(data_dir, "sign.txt"), "rb");
     if (f) { if (fgets(line, sizeof line, f)) learned = !strncmp(line, "using", 5) ? 1 : !strncmp(line, "charging", 8) ? -1 : 0; fclose(f); }
     f = fopen(path(data_dir, "settings.txt"), "rb");              /* from the page "Settings" */
-    record = 1;
-    while (f && fgets(line, sizeof line, f)) if (!strncmp(line, "record=off", 10)) record = 0;
+    record = 1; limit = 35;
+    while (f && fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "record=off", 10)) record = 0;
+        if (!strncmp(line, "plug=", 5)) { limit = atoi(line + 5); if (limit < 0 || limit > 99) limit = 35; }
+    }
     if (f) fclose(f);
 }
 static void changed_settings(void) {                             /* once a second */
@@ -896,6 +987,7 @@ static void status(double mono, double up, int on_line) {         /* once a minu
     len = 0;
     put("{\"t\":%.0f,\"up\":%.0f,\"copies\":%lu,\"kept\":%lu,\"lost\":%lu,\"bad\":%lu,\"cpu\":%.2f,\"kb\":%ld,\"online\":%d,\"data\":%d,\"record\":%d",
         mono, up, copies, kept, lost, bad, cpu, kb, on_line, data_ok && !holding, record);
+    put(",\"asks\":%d,\"answers\":%d", asks, answers);
     if (volt_high > 0) put(",\"vlow\":%.2f,\"vhigh\":%.2f", volt_low, volt_high);
     if (load >= 0) put(",\"load\":%.2f", load);
     if (degrees > -99) put(",\"nac_c\":%.0f", degrees > 1000 ? degrees / 1000 : degrees);
@@ -932,12 +1024,13 @@ static int replay(const char *file, int raw, int cut) {
         message(t, (int)id, data, n);
     }
     fclose(f);
-    live(last_t, 1); all_values(last_t); columns_file();         /* as an open page would have seen it at the end */
+    live(last_t, 1); all_values(last_t); columns_file(); near_file();              /* as an open page would have seen it at the end */
     status(last_t, last_t, 1);
     motion(last_t, 1, 1);
     if (sporting) { sport_file(last_t, 1); sport_closed(last_t); }
     printf("%lu copies, %lu messages kept, %lu bytes skipped, %lu bad\n", copies, kept, lost, bad);
     if (epoch_closes()) { held_again(); return 0; }                                /* take_up() has closed it; if there was no room, it stays as it is */
+    charge_end();
     save_current();
     if (!cut) finish(wall());
     return 0;
@@ -950,12 +1043,14 @@ static double monotonic(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC
 
 static int open_device(void) {
     int f;
-    do f = open(device, O_RDONLY); while (f < 0 && errno == EINTR && !stop);
+    do f = open(device, O_RDONLY | O_CLOEXEC); while (f < 0 && errno == EINTR && !stop);
     return f;
 }
 static void forget(void) {                                       /* the device was closed: what the car said is old when it is opened again */
     memset(seen, 0, sizeof seen);
-    last_t = acc_t = paused = -1; acc = v_was = 0; seen_petrol = 0; volt_low = 99; volt_high = 0; gauge_moves = 0; car_min = wheel_was = -1;
+    last_t = acc_t = paused = -1; acc = v_was = 0; seen_petrol = 0; volt_low = 99; volt_high = 0; gauge_moves = 0; car_min = wheel_was = -1; switched = went = 0; remind(0); memset(&ch, 0, sizeof ch);
+    ask_at = -1; ask_first = 1;
+    memset(&en, 0, sizeof en); en.wheel = en.mark = -1;          /* its way since the ignition is not known: the next one is sure again */
     new_drive();
 }
 static int run(void) {
@@ -963,12 +1058,14 @@ static int run(void) {
     char what = 'l';
     int errors = 0, quiet = 0, open_page = 0, dev = -1, code = 0;
     double next = 0, wrote = 0, wrote_car = 0, wrote_drive = 0, alive = -60, offset = 0, copy_at = -1000, began = monotonic();
-    int lock = open(path(run_dir, "garaged.lock"), O_RDWR | O_CREAT, 0644);
+    int lock = open(path(run_dir, "garaged.lock"), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) { fprintf(stderr, "garaged: runs already, or no folder %s\n", run_dir); return 1; }
     struct sigaction a; memset(&a, 0, sizeof a);
     a.sa_handler = on_signal;                                    /* no SA_RESTART: a waiting read() comes back once a second */
     sigaction(SIGALRM, &a, 0); sigaction(SIGTERM, &a, 0); sigaction(SIGINT, &a, 0);
-    signal(SIGPIPE, SIG_IGN);
+    signal(SIGPIPE, SIG_IGN); signal(SIGCHLD, SIG_IGN);
+    remove(path(run_dir, "asked"));                              /* one from before counts for nothing */
+    en.sure = -1;
     struct itimerval every = {{1, 0}, {1, 0}};
     setitimer(ITIMER_REAL, &every, 0);
     if (record && (dev = open_device()) < 0) { fprintf(stderr, "garaged: %s: %s\n", device, strerror(errno)); return 2; }
@@ -993,6 +1090,7 @@ static int run(void) {
             if (on_line) { advance(mono + offset > last_t ? mono + offset : last_t); quiet = 0; }
             else if (!quiet) { save_current(); quiet = 1; }      /* the car went to sleep */
             if (copy_at > 0) second(mono + offset);
+            ask_second(mono, on_line);
             int now = watched(mono, &what);
             if (now && !open_page) wrote = wrote_car = wrote_drive = 0;
             open_page = now;
@@ -1014,11 +1112,13 @@ static int run(void) {
             if (sporting) {
                 if (((sp.fresh || sp.state == S_RUN) && mono - wrote >= 0.095) || mono - wrote >= 1) { sport_file(t, on_line); wrote = mono; }
             } else if ((fresh && mono - wrote >= 0.25) || mono - wrote >= 1) { live(t, on_line); wrote = mono; fresh = 0; }
-            if (what == 'c' && mono - wrote_car >= 1) { all_values(t); wrote_car = mono; }
-            if (what == 'd' && mono - wrote_drive >= 3) { columns_file(); wrote_drive = mono; }
+            if ((what == 'c' || what == 'b') && mono - wrote_car >= 1) { all_values(t); wrote_car = mono; }
+            if ((what == 'd' || what == 'b') && mono - wrote_drive >= 3) { if (what == 'b') near_file(); columns_file(); wrote_drive = mono; }
         }
     }
     if (sporting) sport_closed(live_t);
+    charge_end();
+    remind(0);
     save_current();                                              /* closed or continued after the next start */
     return code;
 }
@@ -1034,10 +1134,14 @@ int main(int argc, char **argv) {
         else if (!strcmp(what, "-r")) run_dir = is;
         else if (!strcmp(what, "-D")) data_dir = is;
         else if (!strcmp(what, "-c")) config = is;
+#ifndef _WIN32
+        else if (!strcmp(what, "-a")) asker = is;
+#endif
         else if (!strcmp(what, "-e")) epoch = atof(is);
         else if (!strcmp(what, "-k")) cut = atoi(is);
         else if (!strcmp(what, "-s")) sporting = atoi(is);
         else if (!strcmp(what, "-w")) wait_clock = atoi(is);
+        else if (!strcmp(what, "-u")) { nac_up = atof(is); en.sure = -1; }
         else if (!strcmp(what, "--replay")) log = is;
         else if (!strcmp(what, "--raw")) { log = is; raw = 1; }
         else { fprintf(stderr, "garaged: what is %s?\n", what); return 2; }
@@ -1045,7 +1149,7 @@ int main(int argc, char **argv) {
     memset(first_of, 0xff, sizeof first_of);
     for (int f = FIELDS - 1; f >= 0; f--) first_of[FIELD[f].can] = (short)f;
     settings();
-    climate_load();
+    climate_load(); early_load(); energy_load(); cell_load();
     if (log && epoch >= 0) wall_fixed = epoch;
     for (int i = 0; i < HELD; i++) if (read_open(held_name(i)) > 0) { held[i] = d; waits[i] = 1; holding++; }
     new_drive();

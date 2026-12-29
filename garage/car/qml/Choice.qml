@@ -22,7 +22,7 @@ Row {
             }
             Rectangle { id: line; y: 60 * u; width: parent.width; height: Math.max(1, 3 * u); color: Style.ambiance.global_toggle_color_up }
             Rectangle { y: line.y; width: parent.width; height: 11 * u; color: line.color; visible: choice.chosen === index }
-            MouseArea { id: touch; anchors.fill: parent; onClicked: if (choice.chosen !== index) choice.picked(index) }
+            MouseArea { id: touch; objectName: "pick " + choice.names[index]; anchors.fill: parent; onClicked: if (choice.chosen !== index) choice.picked(index) }
         }
     }
 }

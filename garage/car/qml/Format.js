@@ -29,12 +29,22 @@ function word(car, key) {
     return x === undefined || !f || !f.map || f.map[x] === undefined ? NONE : f.map[x]
 }
 
+// How full the battery is. The car only says it when it changes. Before its first word since the start it is known from the last drive, and marked with a "\u2248" (reader/early.h).
+function level(live) { return live.soc !== undefined ? live.soc : live.socabout }
+function levelText(live) { return (live.soc === undefined && live.socabout !== undefined ? "\u2248 " : "") + fixed(level(live)) }
+function percent(live) { var s = levelText(live); return s === NONE ? s : s + " %" }
+function charging(live) { return !!live.charge && live.charge.on === 1 }
+function low(live) { return live.remind !== undefined || level(live) <= 15 }
+
 // The car's own bars (Energy > Statistics), one every 5 minutes, or 10, 30, 60 as set there: [used, won back: kWh/100 km, petrol: 0.1 l/100 km, metres,
 // minutes], null = not known.
 // They end at 50, 20 and 25 l: such a bar means "or more", and so does a sum with it. While the car stands they are at the top too.
 var TOP = [50, 20, 250], ENDS = {898: 50, 904: 50, 911: 20}
 function full(bars) { return [0, 1].map(function(k) { return bars.filter(function(b) { return b[3] >= 10 && b[k] >= TOP[k] }).length }) }
-function least(d, k) { return d.from !== "power" && d.full && d.full[k] ? "\u2265 " : "" }                       // before the kWh of a drive or of a sum; k: 0 used, 1 won back
+// before the kWh of a drive or of a sum; k: 0 used, 1 won back. The e-2008's are worked out (reader/energy.h): "\u2248". But what its battery gave is the car's own count,
+// for as many km as it vouches for ("sure")
+function least(d, k) { return !own(d) && d.full && d.full[k] ? "\u2265 " : d.from === "counter" && !(k === 0 && d.sure > 0.3 && d.sure >= 0.9 * d.km) || d.about > 0 ? "\u2248 " : "" }
+function own(d) { return d.from === "power" || d.from === "counter" }                                            // not from the car's bars
 function upTo(car, key, digits, name) { var x = value(car, key), s = unit(x, digits, name); return x >= ENDS[key] ? "\u2265 " + s : s }      // one value of the car
 function every(bars) { return Math.min.apply(null, bars.map(function(b) { return b[4] || 5 }).concat(bars.length ? [] : [5])) }         // minutes of one (the shortest)
 function minutes(bars) { return bars.reduce(function(sum, b) { return sum + (b[4] || 5) }, 0) }
@@ -57,6 +67,27 @@ function fives(bars, n) {                         // for a chart, n of them put 
     return out
 }
 
+// ---- the battery's power ----
+// As the car says it, or worked out (live.about: the e-2008, reader/energy.h): then with a "\u2248", and one digit below 10. plain: without a minus sign
+function kw(live, plain) {
+    var x = plain ? Math.abs(live.kw) : live.kw
+    if (x === undefined || isNaN(x)) return NONE
+    return (live.about ? "\u2248 " : live.edge ? (x > 0 ? "> " : "< ") : "") + fixed(x, live.about && Math.abs(x) < 9.95 ? 1 : 0)
+}
+
+// ---- the e-2008: one motor of 100 kW, so everything in kW and never in % of a needle that goes to 200 ----
+// The recorder works its kW out (reader/energy.h). At a cable there are none for a while: then "--"
+function counted(live) { return !!live.climate && live.climate.pieces !== undefined }
+// The highest and lowest power of a drive, in words. Drives kept before Garage 2.1 only have the needle: 100 % are 50 kW, below 0 one % is 0.56 kW
+function ends(e, d, one) {
+    if (e.max === undefined && e.nmax !== undefined) return one ? "\u2248 " + fixed(e.nmax * 0.5) + " \u00b7 " + unit(e.nmin * 0.56, 0, "kW") : fixed(e.nmax) + " \u00b7 " + unit(e.nmin, 0, "%")
+    return (d.from === "counter" ? "\u2248 " : "") + fixed(e.max) + " \u00b7 " + unit(e.min, 0, "kW")
+}
+function byNeedle(d) {                            // ... and their minutes: {used, back} in Wh. Below 40 km/h the needle's % are worth as much less as the speed
+    var of_ = function(list, one, full) { return (list || []).map(function(x, i) { var v = d.cm && d.cm[i] !== undefined ? 3.6 * d.cm[i] / d.column : full; return x * one * Math.min(1, v / full) * d.column / 3.6 }) }
+    return {used: of_(d.cup, 0.5, 40), back: of_(d.cdown, 0.56, 34)}
+}
+
 // ---- kW from the needle ----
 // The power for driving, or won back (below 0), worked out from the needle; scale: see Car.js. undefined = not known at this moment: with the petrol
 // engine on the needle shows engine and motor together, and not every drive mode has been measured. Then the page shows the needle's %.
@@ -68,13 +99,33 @@ function driving(live, scale) {
     var a = line[i - 1], b = line[i]
     return a[1] + (b[1] - a[1]) * (n - a[0]) / (b[0] - a[0])
 }
+// What drives the car at this moment, for Horizon and the page "Live": {value: for the marker in the landscape, text: the number with its sign, unit, doing: in words, more: what stands
+// behind the words}. In kW if it is known, else the needle's %.
+function powerNow(live, scale) {
+    if (live.kw === undefined && counted(live)) return {value: 0, about: undefined, unit: "kW", text: NONE, doing: live.plug ? "At the cable" : "Standing", more: ""}
+    var kw_ = live.kw !== undefined, x = (kw_ ? live.kw : live.needle) || 0, out = kw_ ? undefined : driving(live, scale), engine = live.engine === 1, moves = live.speed > 0
+    return {
+        value: x, about: out, unit: kw_ || out !== undefined ? "kW" : "%",
+        text: out !== undefined ? "\u2248 " + fixed(out) : !kw_ ? fixed(live.needle) : live.edge && x > 0 ? "\u2265 " + fixed(x) : kw(live),
+        doing: kw_ ? (x < 0 ? (live.flow === 3 ? "Charged by the engine" : live.flow === 4 ? "Charging" : "Winning back") : x > 0 ? "Using" : "Nothing used") :
+               x < 0 && moves ? (live.rate === 0 ? "Slowing down" : "Winning back") : live.flow === 3 ? "Engine is charging" : engine ? (live.motor === 1 ? "Engine and motor" : "Petrol engine") :
+               moves ? (x > 0 ? "Electric" : "Rolling") : "Standing",
+        more: kw_ ? "" : out !== undefined ? "needle " + unit(live.needle, 0, "%") : "of the drive power"
+    }
+}
 
 // ---- the same number on every page ----
 // What the battery gave for good, in kWh. Below 0: there is more in it than before, from the engine or from a long way downhill.
 function net(d) { return d.used === undefined ? undefined : d.used - (d.back || 0) - (d.byengine || 0) }
 // For how many km the kWh are: the car's bars end before the drive does, so what comes from them is for the first part of the way only.
 function covered(d) { return d.covered !== undefined ? d.covered : d.used === undefined ? 0 : d.from === "bars" ? d.barkm || 0 : d.km }
-function per100(d) { return covered(d) > 1 && d.used !== undefined ? 100 * net(d) / covered(d) : undefined }
+// avg: the average of the drive that is under way as the car's own energy page shows it (the 508: without the petrol engine only). Every page takes the consumption from here, so it is the same on all of them
+function per100(d) { return d.avg !== undefined ? d.avg : covered(d) > 1 && d.used !== undefined ? 100 * net(d) / covered(d) : undefined }
+function allElectric(d) { return per100(d) > 0 && !d.starts && !(d.enginesecs > 0) }                         // of a hybrid: a consumption that means something
+function perText(d, name) {                       // "15.8", with a name "15.8 kWh/100 km"
+    var x = per100(d)
+    return x === undefined ? NONE : (d.avg === undefined ? least(d, 0) : x >= 50 ? "\u2265 " : "") + unit(x, 1, name || "").trim()
+}
 // % of the way without the petrol engine. The car counts it too (d.share), but from a moment of its own, probably each start of the car; this one fits the
 // drive, and months can be added up.
 function electric(d) { return d.km > 0 && d.ekm !== undefined ? 100 * d.ekm / d.km : undefined }
@@ -82,7 +133,7 @@ function electric(d) { return d.km > 0 && d.ekm !== undefined ? 100 * d.ekm / d.
 // the reader's files: drives-YYYY-MM.csv and months.csv
 var DRIVE = ["start", "secs", "moving", "km", "used", "back", "byengine", "litres", "enginesecs", "ekm", "starts", "cold", "soc0", "soc1",
              "temp", "max", "min", "share", "barkm", "barused", "barback", "modes", "column", "cused", "cback", "cbyengine", "cml", "gauge", "cgauge",
-             "nmax", "nmin", "won", "wonengine", "gensecs", "bars", "cup", "cdown", "cm", "zone"]         // behind it: "full", which full() works out too
+             "nmax", "nmin", "won", "wonengine", "gensecs", "bars", "cup", "cdown", "cm", "zone"]         // behind it: "full", which full() works out too, and where the kWh are worked out: km that the car's counter vouches for, highest and lowest kW
 function numbers(text) { return text ? text.split(",").map(Number) : [] }
 function drives(text, wantColumns) {              // newest first
     var lines = text.split("\n"), all = []
@@ -99,7 +150,8 @@ function drives(text, wantColumns) {              // newest first
             ;[23, 24, 25, 26, 28, 35, 36, 37].forEach(function(k) { d[DRIVE[k]] = numbers(w[k]) })
         }
         // the first ten are always numbers in the file. What the car never sent is a 0 there, and is told by the others:
-        d.from = d.max !== undefined ? "power" : d.barkm ? "bars" : undefined
+        d.from = d.max !== undefined ? "power" : w[41] ? "counter" : d.barkm ? "bars" : undefined
+        if (d.from === "counter") { d.sure = Number(w[41]); if (w[42]) { d.max = Number(w[42]); d.min = Number(w[43]) } }          // the 508 has no kW
         if (!d.from) d.used = d.back = d.byengine = undefined                                // neither its power nor its bars
         if (!d.litres && d.enginesecs > 60) d.litres = undefined                             // the engine ran, and drank nothing?
         all.push(d)
@@ -115,6 +167,7 @@ function months(text) {                           // {"2026-12": {drives, km, us
         names.forEach(function(n, i) { m[n] = Number(w[i + 1]) })
         m.covered = w.length > 9 ? Number(w[9]) : m.km
         m.full = [Number(w[10]) || 0, Number(w[11]) || 0]
+        m.about = Number(w[12]) || 0
         all[w[0]] = m
     })
     return all
@@ -130,11 +183,11 @@ function unknown(s) {                             // of sums: kilometres without
     return s
 }
 function sum(list) {
-    var s = {drives: 0, km: 0, used: 0, back: 0, byengine: 0, litres: 0, ekm: 0, secs: 0}, far = 0, tops = [0, 0]
+    var s = {drives: 0, km: 0, used: 0, back: 0, byengine: 0, litres: 0, ekm: 0, secs: 0, about: 0}, far = 0, tops = [0, 0]
     list.forEach(function(d) {
-        for (var k in s) s[k] += k === "drives" ? (d.drives === undefined ? 1 : d.drives) : (d[k] || 0)
+        for (var k in s) s[k] += k === "drives" ? (d.drives === undefined ? 1 : d.drives) : k === "about" && d.from === "counter" ? d.km : (d[k] || 0)
         far += covered(d)
-        if (d.from !== "power" && d.full) tops = [tops[0] + d.full[0], tops[1] + d.full[1]]
+        if (!own(d) && d.full) tops = [tops[0] + d.full[0], tops[1] + d.full[1]]
     })
     s.covered = far; s.full = tops
     return s

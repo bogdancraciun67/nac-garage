@@ -6,6 +6,7 @@ Item {
     id: page
     property string title
     property string note                          // small text on the right
+    property real taken: 0                        // at the right end of the header: the battery (Level.qml)
     default property alias content: body.data
     readonly property real u: body.height / 631   // the unit of the pages without tabs: 1 on the 10-inch screen
     signal back()
@@ -39,7 +40,7 @@ Item {
         }
         Label {
             id: noteLabel
-            anchors { right: parent.right; rightMargin: Style.ambiance.global_margin_4; verticalCenter: parent.verticalCenter }
+            anchors { right: parent.right; rightMargin: Style.ambiance.global_margin_4 + page.taken; verticalCenter: parent.verticalCenter }
             color: Style.ambiance.color_info
             text: page.note
         }

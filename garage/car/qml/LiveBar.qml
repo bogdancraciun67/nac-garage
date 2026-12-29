@@ -11,11 +11,12 @@ Item {
     property real highest: 0
     property real lowest: 0
     property bool percent: false
+    property bool about: false                    // worked out from the needle: up to 100 kW, and 28 won back
     property color now                            // colour of the present value
     property color used
     property color back
-    readonly property var points: percent ? [[-50, 0], [0, 1 / 3], [100, 2 / 3], [200, 1]] : [[-50, 0], [0, 0.5], [50, 1]]      // [value, place]: a straight line between two of them
-    readonly property var ticks: percent ? [-50, -25, 0, 50, 100, 150, 200] : [-50, -25, 0, 25, 50]                             // the car sends no more than that
+    readonly property var points: percent ? [[-50, 0], [0, 1 / 3], [100, 2 / 3], [200, 1]] : about ? [[-30, 0], [0, 0.25], [100, 1]] : [[-50, 0], [0, 0.5], [50, 1]]       // [value, place]: a straight line between two of them
+    readonly property var ticks: percent ? [-50, -25, 0, 50, 100, 150, 200] : about ? [-30, -15, 0, 25, 50, 75, 100] : [-50, -25, 0, 25, 50]                             // the car sends no more than that
     readonly property string unit: percent ? "%" : "kW"
     property real u: 1
     property real markHeight: 44 * u              // room above the bar for the two marks' names

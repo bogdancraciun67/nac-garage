@@ -1,6 +1,6 @@
 # Help to bring Garage to other cars
 
-Garage runs on a 508 Hybrid and is prepared for the e-2008. For petrol, diesel and other hybrid or electric cars I need to know which values their NAC receives. One normal drive is enough.
+Garage runs on a 508 Hybrid and an e-2008. For petrol, diesel and other hybrid or electric cars I need to know which values their NAC receives. One normal drive is enough.
 
 **You need:** NAC Wave 4 with firmware **44.07.33.32**, root access with [open-my-nac](https://github.com/ludwig-v/open-my-nac) and its board, and a Windows laptop. Garage must not be installed.
 

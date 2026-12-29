@@ -1,4 +1,4 @@
-// My car: the car as a picture with its values, battery, petrol engine, consumers, trips. Which of them there are depends on what
+// My car: the car as a picture with its values, battery (while it charges: the curve), range, petrol engine, consumers, trips. Which of them there are depends on what
 // drives the car (Car.js): hybrid all but the consumers, electric all but the engine, petrol only engine and trips.
 import QtQuick 2.0
 import UiKit 1.0
@@ -9,14 +9,13 @@ Page {
     id: page
     property var garage: null
     property var reader: null
-    property string want: tabs.currentIndex === 3 ? "d" : "c"      // the consumers also need the drive minute by minute
+    property string want: tabs.currentIndex === 4 ? "d" : "c"      // the consumers also need the drive minute by minute
     property int every: 1000
     readonly property var car: reader ? reader.car : ({})
     readonly property var live: reader ? reader.live : ({})
     readonly property var has: garage ? garage.has : Car.NOTHING
     function v(key) { return F.value(car, key) }
     function mode() { return F.word(car, 838) }        // not 481, the "hybrid drive mode": on the 508 it says Hybrid in every mode
-    function range() { return F.unit(v(346), 0, "km") }
     title: "My car"
 
     TabView {
@@ -25,16 +24,25 @@ Page {
         buttonAreaVisible: false
         initialIndex: 0
         tabs: [
-            Tab { name: "Overview"; showTabButton: page.has.battery; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: Overview { owner: page } },
-            Tab { name: "Battery"; showTabButton: page.has.battery; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: energy },
+            Tab { name: "Overview"; showTabButton: page.has.battery; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: Overview { owner: page; past: page.garage ? page.garage.past : null } },
+            Tab { name: "Battery"; showTabButton: page.has.battery; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: battery },
+            Tab { name: "Range"; showTabButton: page.has.battery; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: range },
             Tab { name: "Engine"; showTabButton: page.has.engine; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: engine },
             Tab { name: "Consumers"; showTabButton: page.has.climate; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: WhereTab { reader: page.reader } },
             Tab { name: "Trips"; unloadContentWhenHidden: true; asynchronousLoading: false; enableTransitions: false; contentComponent: trip }
         ]
     }
 
-    onHasChanged: if (has.known && !has.battery) tabs.switchToTab(2)       // petrol: there are no pictures of its drive, the engine comes first
+    onHasChanged: if (has.known && !has.battery) tabs.switchToTab(3)       // petrol: there are no pictures of its drive, the engine comes first
 
+    Component {
+        id: battery
+        Loader { sourceComponent: page.live.charge ? cable : energy }
+    }
+    Component { id: roads; RoadsTab { owner: page; past: page.garage ? page.garage.past : null } }
+    Component { id: range; Loader { sourceComponent: page.has.reach ? roads : usual } }
+    Component { id: usual; RangeTab { owner: page; past: page.garage ? page.garage.past : null } }
+    Component { id: cable; ChargeTab { live: page.live; has: page.has; past: page.garage ? page.garage.past : null } }
     Component {
         id: energy
         Item {
@@ -42,14 +50,17 @@ Page {
             readonly property real u: height / 533
             Big {
                 x: 40 * u; y: 12 * u; size: 124 * u; small: 36 * u
-                name: page.has.both ? "Hybrid battery" : "Battery"; value: F.fixed(page.v(744)); unit: "%"
+                name: page.has.both ? "Hybrid battery" : "Battery"; value: F.levelText(page.live); unit: "%"
             }
-            Meter { x: 40 * u; y: 196 * u; width: parent.width / 2 - 100 * u; height: 24 * u; part: (page.v(744) || 0) / 100 }
+            Meter { x: 40 * u; y: 196 * u; width: parent.width / 2 - 100 * u; height: 24 * u; part: (F.level(page.live) || 0) / 100 }
             Big { x: 40 * u; y: 262 * u; size: 124 * u; small: 36 * u; name: "Electric range"; value: F.fixed(page.v(346)); unit: "km" }
             Rectangle { x: Math.round(parent.width / 2) - 10 * u; width: Math.max(1, ScreenInfo.dpiPx(1)); height: parent.height; color: Style.ambiance.color_3 }
+            Views { id: views; x: parent.width * 0.5 + 8 * u; y: 6 * u; u: e.u; names: ["Now", "Over the months"] }
+            Aging { visible: views.view === 1; x: parent.width * 0.5 + 20 * u; y: 82 * u; width: parent.width - x - 40 * u; height: parent.height - y - 14 * u; u: e.u; past: visible && page.garage ? page.garage.past : null }
             Rows {
-                x: parent.width * 0.5 + 20 * u; width: parent.width - x - 40 * u; height: parent.height
-                size: 38 * u
+                visible: views.view === 0
+                x: parent.width * 0.5 + 20 * u; y: 70 * u; width: parent.width - x - 40 * u; height: parent.height - y
+                size: 36 * u
                 onTapped: page.garage.open(what)
                 property var last: F.upTo(page.car, 898, 0, "kWh/100 km")
                 property string every: String(page.live.barmin || 5)          // minutes, as set on the car's own page
@@ -60,10 +71,10 @@ Page {
                     ["Last " + every + " minutes", last],
                     ["The car's energy screen", "", "energy"]
                 ] : [
-                    ["Drive mode", page.mode()],
+                    ["This drive", page.live.drive && page.live.drive.moved ? F.perText(page.live.drive, "kWh/100 km") : F.NONE],
                     ["Last " + every + " minutes", last],
                     ["Won back, " + every + " min", F.upTo(page.car, 911, 0, "kWh/100 km")],
-                    ["Average", F.upTo(page.car, 904, 1, "kWh/100 km")],
+                    ["Drive mode", page.mode()],
                     ["The car's energy screen", "", "energy"]
                 ]
             }
@@ -98,7 +109,7 @@ Page {
         Item {
             readonly property real u: height / 533
             Table {
-                x: 40 * u; width: parent.width - 80 * u; height: parent.height * 0.76
+                x: 40 * u; width: parent.width - 80 * u; height: parent.height * (page.has.climate ? 0.7 : 0.76)
                 size: 38 * u
                 places: [0, 0.66, 1]
                 head: ["", "Trip 1", "Trip 2"]
@@ -110,6 +121,7 @@ Page {
                 ].filter(function(r) { return r })
             }
             Rows {
+                visible: !page.has.climate
                 x: 40 * u; y: parent.height * 0.8; width: parent.width - 80 * u; height: parent.height - y
                 places: 1; size: 38 * u
                 rows: [["The car's trip computer", "", "trip"]]

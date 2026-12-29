@@ -4,7 +4,7 @@ import QtQuick 2.0
 Item {
     id: reader
     property bool running: true                   // false while the car shows another screen
-    property string want: "l"                     // l = live values, c = also every value of the car, d = also this drive minute by minute, s = sport
+    property string want: "l"                     // l = live values, c = also every value of the car, d = also this drive minute by minute, b = both (the page reads the drive itself), s = sport
     property int every: 1000                      // ms between two looks
     property var live: ({})
     property var car: ({})
@@ -77,7 +77,7 @@ Item {
     function look() {
         if (want === "s") { json("/tmp/garage/sport.json", function(x) { if (reader.want !== "s") return; if (x) reader.sport = x; reader.fresh(x) }); return }
         json("/tmp/garage/live.json", function(x) { if (x && x.t !== reader.stamp) reader.live = x; reader.fresh(x) })
-        if (want === "c") json("/tmp/garage/car.json", function(x) { if (x) reader.car = x.v })
+        if (want === "c" || want === "b") json("/tmp/garage/car.json", function(x) { if (x) reader.car = x.v })
         if (want === "d" && (turn++ % Math.max(1, Math.round(5000 / every)) === 0 || drive.secs === undefined)) json("/tmp/garage/drive.json", function(x) { if (x) reader.drive = x })
     }
     function here() { write("/tmp/garage/watch", want + " " + Date.now()) }

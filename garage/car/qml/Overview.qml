@@ -1,5 +1,5 @@
 // The car with its battery, motors and wheels, drawn with the car's own pictures, and the values beside the parts they belong to.
-// A value the car does not send is "--"; nothing is worked out from something else.
+// A value the car does not send is "--". The electric car also has what is worked out, with a "\u2248": kW, the warmth of its battery, the least and the most range (Reach.js).
 import QtQuick 2.0
 import UiKit 1.0
 import "Format.js" as F
@@ -8,6 +8,10 @@ import "Car.js" as Car
 Item {
     id: tab
     property var owner: null                      // the page: v(), has, car, live
+    property var past: null                       // Past.qml
+    readonly property var look: past ? past.look : undefined                                // how far it goes: at least, at most
+    readonly property var drive: live.drive && live.drive.moved ? live.drive : ({})
+    readonly property var heat: F.splitNow(live).heat                                      // kW of heating and climate
     readonly property real u: height / 533
     readonly property var has: owner ? owner.has : Car.NOTHING
     readonly property bool hybrid: has.both       // a petrol engine beside the motor
@@ -23,9 +27,10 @@ Item {
     function failed() { later.start() }           // not in the middle of loading
     Timer { id: later; interval: 1; onTriggered: if (tab.source_ < 2) tab.source_++ }
 
-    readonly property var level: v(744)
+    readonly property var level: F.level(live)
     readonly property int bars: level === undefined ? 0 : Math.max(0, Math.min(8, Math.round(level / 12.5)))
     readonly property int flow: live.flow || 0    // 1 using, 2 winning back, 3 charged by the engine, 4 at the cable
+    readonly property bool counts: live.kw !== undefined || has.reach > 0                  // kW, not the % of a needle
     readonly property bool moves: live.speed > 0
     // the 508 says what its motor does (3: it charges, driven by the wheels or by the engine); the e-2008 only shows it in the power of its battery, or without that in the power of its drive
     readonly property int motor: hybrid ? live.motor || 0 : flow === 2 ? 2 : moves && (live.kw === undefined ? live.needle > 0 : flow === 1) ? 1 : 0
@@ -92,25 +97,60 @@ Item {
         Item { width: 1; height: 4 * u }
         Row {
             spacing: 12 * u
-            Text1 { size: 27 * u; color: Style.ambiance.color_info; text: "Drive power" }
-            Text1 { size: 27 * u; text: F.unit(tab.live.needle, 0, "%") }
+            Text1 { id: gives; size: 27 * u; color: Style.ambiance.color_info; text: !tab.counts ? "Drive power" : tab.live.kw < 0 ? "Battery gets" : "Battery gives" }
+            Item {                                // so that a "\u2248", which has another line, stands on this one
+                width: power.width; height: gives.height
+                Text1 { id: power; y: gives.baselineOffset - baselineOffset; size: 27 * u; text: tab.counts ? F.kw(tab.live, true) + (tab.live.kw === undefined ? "" : " kW") : F.unit(tab.live.needle, 0, "%") }
+            }
         }
     }
     Item {                                        // on the e-2008 at the left: its roof is higher, and no engine needs that place
         x: tab.hybrid ? parent.width - 410 * u : 25 * u; y: 14 * u
         Text1 { size: 25 * u; color: Style.ambiance.color_info; text: "BATTERY" }
-        Text1 { id: percent; y: 22 * u; size: 60 * u; text: F.fixed(tab.level) }
+        Text1 { id: percent; y: 22 * u + 60 * u - size; size: (text.length > 4 ? 50 : 60) * u; text: F.levelText(tab.live) }
         Text1 { anchors { left: percent.right; leftMargin: 10 * u; baseline: percent.baseline } size: 30 * u; color: Style.ambiance.color_info; text: "%" }
         Column {
-            x: 155 * u; y: 24 * u
-            Text1 { size: 27 * u; text: tab.live.kw === undefined ? F.unit(tab.won, 1, "km") : (tab.live.edge ? "> " : "") + F.unit(Math.abs(tab.live.kw), 0, "kW") }
+            visible: !tab.has.reach
+            x: Math.max(155 * u, percent.width + 58 * u); y: 24 * u
+            Text1 { size: 27 * u; text: tab.live.kw === undefined ? F.unit(tab.won, 1, "km") : F.kw(tab.live, true) + " kW" }
             Text1 { size: 27 * u; color: Style.ambiance.color_info; text: tab.live.kw === undefined ? "won back" : tab.live.kw > 0 ? "going out" : tab.live.kw < 0 ? "coming in" : "at rest" }
         }
         Column {
-            x: 290 * u; y: 24 * u
+            x: tab.has.reach ? Math.max(145 * u, percent.width + 52 * u) : Math.max(290 * u, percent.width + 193 * u); y: 24 * u
             Text1 { size: 27 * u; text: F.unit(tab.v(346), 0, "km") }
             Text1 { size: 27 * u; color: Style.ambiance.color_info; text: "range" }
         }
+        Item {
+            visible: tab.has.reach > 0
+            x: Math.max(265 * u, percent.width + 172 * u); y: 24 * u
+            Text1 { id: far; visible: false; size: 27 * u; text: "0" }
+            Text1 { y: far.baselineOffset - baselineOffset; size: 27 * u; text: F.about(tab.live.cell, 0, "\u00b0C") }
+            Text1 { y: far.height; size: 27 * u; color: Style.ambiance.color_info; text: "inside" }
+        }
+    }
+    Item {                                        // the electric car: how far at least and at most, and what this drive takes
+        visible: tab.has.reach > 0
+        x: 25 * u; y: 122 * u; width: 350 * u
+        Text1 { size: 34 * u; text: tab.look ? "\u2248 " + tab.look.from + " to " + tab.look.to + " km" : F.NONE }
+        Item {
+            id: way
+            y: 48 * u; width: 330 * u; height: 12 * u
+            readonly property real one: tab.look && tab.look.to > 0 ? width / Math.max(tab.look.to, tab.v(346) || 0) : 0
+            Rectangle { width: tab.look ? tab.look.to * way.one : 0; height: parent.height; radius: 3 * u; color: Style.ambiance.color_power; opacity: 0.35 }
+            Rectangle { width: tab.look ? tab.look.from * way.one : 0; height: parent.height; radius: 3 * u; color: Style.ambiance.color_power }
+            Rectangle { visible: tab.look !== undefined && tab.v(346) !== undefined; x: (tab.v(346) || 0) * way.one - width / 2; y: -5 * u; width: Math.max(2, 4 * u); height: parent.height + 10 * u; color: Style.ambiance.color_white }
+        }
+        Text1 { y: 68 * u; size: 25 * u; color: Style.ambiance.color_info; text: "least and most, by road and heating" }
+        Text1 { y: 114 * u; size: 25 * u; color: Style.ambiance.color_info; text: "THIS DRIVE" }
+        Text1 { y: 136 * u; size: 40 * u; text: F.perText(tab.drive, "kWh/100 km") }
+        Text1 { y: 182 * u; size: 27 * u; color: Style.ambiance.color_info; text: tab.won === undefined ? "" : F.unit(tab.won, 1, "km") + " won back" }
+    }
+    Column {
+        visible: tab.has.reach > 0
+        x: parent.width - 160 * u; y: 14 * u
+        Text1 { size: 25 * u; color: Style.ambiance.color_info; text: "CLIMATE" }
+        Text1 { size: 36 * u; text: tab.heat === undefined ? F.NONE : F.about(tab.heat, 1, "kW") }
+        Text1 { size: 27 * u; color: Style.ambiance.color_info; text: F.unit(tab.live.gauge, 0, "%") }
     }
     Column {
         x: parent.width - 160 * u; y: 346 * u

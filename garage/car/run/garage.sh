@@ -9,6 +9,7 @@
 #   on | once | off [why]    for good, after a trial start that went well | for the next start only | never (the screen after a restart)
 #   try | try-end            everything from memory, nothing kept: gone after a restart of the NAC
 #   install DIR | uninstall [all]     DIR: the unpacked version, also an older one; uninstall keeps the drives, "all" does not
+#   design list | add DIR | remove NAME       pictures over the whole screen, each in a folder of its own with its own list of checksums
 #   status | mods | versions          mods: the state of the mods of nac_unchained and of our own (28), as the pages read it
 #
 # When it switches itself off (then it takes a new trial start): 3 starts in a row that were not confirmed, a program that crashed in
@@ -22,7 +23,7 @@
 R=${GARAGE_ROOT:-}                              # tests: a folder that stands for /
 G=$R/opt/garage                                 # what is kept: bin qml icons pages run units garage.conf installed data state
 T=$R/tmp/garage                                 # what is not: values for the pages; applied = "begun", then since when the pages are laid over
-S=$G/state                                      # off once starts crashes good previous news log, and of the mods: changing pending asking before/ tripped
+S=$G/state                                      # off once starts crashes good previous news log design, and of the mods: changing pending asking before/ tripped
 K=$R/opt/garage-rescue                          # the recovery
 UI=${GARAGE_UI:-$R/mnt/mmc_ovip/media/datastore/ui/HMIApplications}
 PROC=${GARAGE_PROC:-/proc}
@@ -31,6 +32,7 @@ DEVICE=${GARAGE_DEVICE:-/dev/vuc_spy}           # the car's messages
 PAGES=$G/pages/pages.txt                        # one line a page: md5 stock, md5 changed, place, file, program, unit
 F=$R/opt/nac-unchained/features                 # the mods of nac_unchained, a folder each; switched off by a file DISABLED in it
 MODS="01-aa-autostart 02-wireless-aa 03-fullscreen 04-cluster-nav 05-speed-touch 06-aa-cluster-map 07-debloat 08-rear-camera 09-themes-menus 10-misc-stuff 28-vp2-camera"      # those this version of Garage knows
+BANDS=$R/tmp/nacu-projection                    # mod 03: 1 = the two climate bands are hidden, 0 = as always. A design (car/qml/Bands.qml) writes it too
 NAC=$R/var/lib/systemd/system_status.txt        # a line "RECOVER: unit:rule" each time the NAC's own recovery had to act
 umask 022
 STARTS=3 CRASHES=2 STOPS=${GARAGE_STOPS:-10} CONFIRM=60 GIVE_UP=${GARAGE_GIVE_UP:-300} QUIET=1800 UNDO=${GARAGE_UNDO:-90}
@@ -105,7 +107,14 @@ lay() {                                         # those that do not lie there ye
     uptime_s; echo "$up" >"$T/applied"
 }
 cover() { fits && lay; }
+bands_back() {                                  # a design had the climate bands hidden and did not give them back: as mod 03 has them, the last line of its log says so
+    [ -s "$T/bands" ] || return 0
+    n=$(sed -n 's/.* state \([012]\) (.*/\1/p' "$BANDS.log" 2>/dev/null | tail -n 1)
+    [ ! -e "$BANDS" ] || echo "${n:-0}" >"$BANDS"
+    true >"$T/bands"
+}
 uncover() {                                     # all pages, or only those of one program
+    bands_back
     [ -e "$PAGES" ] && while read -r stock changed place file program rest; do
         [ -z "$1" ] || [ "$1" = "$program" ] || continue
         tries=0
@@ -120,7 +129,7 @@ uncover() {                                     # all pages, or only those of on
 }
 
 for_pages() {                                   # the Applications program runs as stdOVIPuser: number 0 on the 508 (all rights). Should a NAC ever give it a real number, it still can write these
-    for f in watch open-massage request broken; do
+    for f in watch open-massage request broken bands opening; do
         true >"$T/$f" && { chown stdOVIPuser:stdOVIP "$T/$f" 2>/dev/null || chmod 666 "$T/$f"; }
     done
 }
@@ -207,6 +216,49 @@ changes() {                                     # [ask]: a mod was changed befor
     mv "$S/pending" "$S/asking"; cat "$S/asking" >"$T/ask"; flush "$S"
 }
 
+whole() { [ -s "$1/Main.qml" ] && [ -s "$1/files.md5" ] && ( cd "$1" && md5sum -c files.md5 >/dev/null 2>&1 ); }       # DIR: a design that is as it was made
+whole_designs() { for d in "$G"/designs/*; do ! whole "$d" || echo "${d##*/}"; done; }
+designs() {                                     # -> /tmp/garage/designs, for the page "Designs". A damaged one is not shown, and Garage does not mind
+    [ ! -d "$T" ] || { whole_designs >"$T/designs.new" && mv -f "$T/designs.new" "$T/designs"; }
+}
+take_designs() {                                # DIR: every design in it into /opt/garage/designs, each one whole or not at all. bad: those that could not
+    bad=
+    for d in "$1"/*; do
+        n=${d##*/}; [ -s "$d/files.md5" ] || continue
+        case $n in *[!a-z0-9-]*|-*) continue ;; esac
+        rm -rf "${G:?}/designs/.new"; mkdir -p "$G/designs" && cp -r "$d" "$G/designs/.new" && whole "$G/designs/.new" && sync &&
+            rm -rf "${G:?}/designs/$n" && mv "$G/designs/.new" "$G/designs/$n" || { rm -rf "${G:?}/designs/.new"; bad="$bad $n"; }
+    done
+    sync; designs; [ -z "$bad" ]
+}
+design() {                                      # list | add DIR (one or more designs) | remove NAME
+    case $1 in
+        list)
+            designs; first=$(cat "$S/design" 2>/dev/null) any=
+            for d in "$G"/designs/*; do
+                [ -d "$d" ] || continue
+                n=${d##*/} any=1
+                echo "$n$(whole "$d" || echo ' - DAMAGED, it is not shown. Add it again')$([ "$n" != "$first" ] || echo ' - opens together with Garage')"
+            done
+            [ -n "$any" ] || echo "no design is on this NAC"
+            grep -q '^designs=on' "$G/garage.conf" 2>/dev/null || echo "the page Designs is not switched on (designs=on in garage.conf, then: settings)" ;;
+        add)
+            [ -e "$G/installed" ] || { echo "Garage is not installed"; return 1; }
+            free=$(df -k "$R/opt" | awk 'NR>1 {v=$(NF-2)} END {print v}')
+            [ "${free:-0}" -ge 8192 ] || { echo "less than 8 MB free in /opt, nothing changed"; return 1; }
+            take_designs "$2" || { say "a design could not be saved:$bad"; return 1; }
+            say "designs on this NAC: $(whole_designs | tr '\n' ' ')" ;;
+        remove)
+            case $2 in ''|*[!a-z0-9-]*|-*) echo "which design?"; return 1 ;; esac
+            [ -d "$G/designs/$2" ] || { echo "there is no design $2 on this NAC"; return 1; }
+            [ "$(cat "$S/design" 2>/dev/null)" != "$2" ] || rm -f "$S/design"
+            rm -rf "${G:?}/designs/${2:?}"; sync; designs
+            [ ! -e "$G/designs/$2" ] || { say "the design $2 could not be removed"; return 1; }
+            say "design $2 removed" ;;
+        *) echo "design list, design add DIR, or design remove NAME"; return 1 ;;
+    esac
+}
+
 lay_over() {                                    # first every check, then the start is counted, and only then the pages are laid over
     only=
     if [ -e "$S/off" ]; then
@@ -268,8 +320,10 @@ going_down() {                                  # shut down properly before it w
 guard() {
     [ -e "$T/applied" ] || [ -s "$T/undo" ] || return 0
     [ "$(cat "$T/applied" 2>/dev/null)" != begun ] || aside "the start was cut off in the middle"
-    tripped; write_mods
+    tripped; write_mods; designs
     look
+    n=0; while [ $n -lt 10 ] && { [ $n -lt 2 ] || [ -s "$T/bands" ]; }; do n=$((n+1)); sleep 2; done      # an open design may hide the bands once more, and gives them back
+    bands_back                                  # by itself within 18 s, when it sees that nobody watches any more. Should it end before that, they are given back here
     n=0; while helping && [ $n -lt 200 ]; do n=$((n+1)); sleep 1; done      # with the guard systemd would end a helper that is just changing a mod, in the middle
     while [ -s "$T/undo" ]; do                  # no pages, but a change nobody said yes to is still to be taken back
         uptime_s; [ "$up" -lt $UNDO ] || { sh "$G/run/helper.sh" apply >/dev/null 2>&1; return 0; }
@@ -279,7 +333,7 @@ guard() {
 look() {                                        # a look every 2 s; while all is well it starts no program at all
     trap 'going_down; exit 0' TERM INT
     up=0 helping=0 half=
-    count=0 tick=0 stops=0 since= confirmed= quiet=
+    count=0 tick=0 stops=0 since= confirmed= quiet= beat= still=0
     again=; [ ! -s "$T/stamps" ] || again=1     # the guard was ended and started again: did a program crash meanwhile? It may be running again by now
     [ -e "$S/starts" ] || confirmed=1
     off_was=$(cat "$S/off" 2>/dev/null)         # in a trial start it is there from the beginning
@@ -319,6 +373,10 @@ look() {                                        # a look every 2 s; while all is
             eval "pid$i=\$p seen$i=\$seen"
         done
         again=; uptime_s; tick=$((tick+1)); echo "$up" >"$T/alive"      # the pages see by it that somebody watches
+        if [ -s "$T/bands" ]; then              # a design says once a second that it is still there
+            was=$beat; read -r beat <"$T/bands"; still=$((still+1)); [ "$beat" = "$was" ] || still=0
+            [ $still -lt 4 ] || bands_back
+        fi
         if [ -s "$T/request" ]; then helper request; elif [ -s "$T/undo" ] && [ "$up" -ge $UNDO ]; then helper apply; fi
         if [ -n "$missing" ]; then
             since=
@@ -337,7 +395,11 @@ reader() {
     [ -x "$G/bin/garaged" ] || exit 0
     n=0; while [ ! -e "$DEVICE" ] && [ $n -lt 60 ]; do sleep 1; n=$((n+1)); done       # early after the start the car's messages may not be there yet
     [ -e "$T/applied" ] || exit 0               # switched off meanwhile
-    cd / && exec "$G/bin/garaged" -r "$T" -D "$G/data" -c "$G/garage.conf"
+    cd / || exit 0
+    if [ -x "$G/bin/garage-song" ] && grep -q '^designs=on' "$G/garage.conf" 2>/dev/null; then      # which song plays, for the designs. It ends together with the recorder, and nothing waits for it
+        trap '' CHLD; "$G/bin/garage-song" -r "$T" </dev/null >/dev/null 2>&1 &
+    fi
+    exec "$G/bin/garaged" -r "$T" -D "$G/data" -c "$G/garage.conf"
 }
 stop_reader() {                                 # it saves the open drive before it ends
     systemctl stop garaged.service 2>/dev/null; p=$(pid_of garaged); [ -z "$p" ] || kill "$p" 2>/dev/null
@@ -473,6 +535,7 @@ install() {                                     # DIR: the new version is checke
         systemctl daemon-reload 2>/dev/null
     fi
     put_rescue || say "the recovery could not be installed; Garage works without it"
+    [ ! -d "$new/designs" ] || take_designs "$new/designs" || say "could not be saved, Garage works without:$bad (designs)"
     say "installed: ${now:-no version named}"
     trial
 }
@@ -484,7 +547,7 @@ put_rescue() {                                  # into its own folder. A new one
 beside() {                                      # DIR: the whole new version into /opt/garage/new, compared there with its own list
     rm -rf "${G:?}/new"; mkdir -p "$G/new" "$S" "$G/data" || return 1
     for d in $FOLDERS; do cp -r "$1/$d" "$G/new/$d" || return 1; done
-    chmod 755 "$G/new/bin/garaged" "$G"/new/run/*.sh; grep -v ' installer.sh$' "$1/files.md5" >"$G/new/installed"; sync        # installer.sh: this script, sent along with an older version
+    chmod 755 "$G"/new/bin/* "$G"/new/run/*.sh; grep -v -e ' installer.sh$' -e ' designs/' "$1/files.md5" >"$G/new/installed"; sync        # installer.sh: this script, sent along with an older version. Designs have lists of their own
     ( cd "$G/new" && grep -v ' garage.conf$' installed | md5sum -c >/dev/null 2>&1 )
 }
 units_left() { for n in "$@"; do [ ! -e "$ETC/$n.service" ] && [ -z "$(ls "$ETC"/*.wants/$n.service 2>/dev/null)" ] || return 0; done; return 1; }
@@ -502,7 +565,7 @@ uninstall() {                                   # [all]: first off, then the sta
     names=$(our_units "$1"); writable take_units $names; systemctl daemon-reload 2>/dev/null
     ! units_left $names || { say "The start entries could not be removed. Garage is off and does nothing. Restart the NAC, then uninstall again"; return 1; }
     case $names in *rescue*) systemctl stop garage-rescue-watch.service 2>/dev/null; rm -rf "${K:?}" ;; esac
-    if [ "$1" = all ]; then rm -rf "${G:?}"; else for d in $FOLDERS state installed new old; do rm -rf "${G:?}/$d"; done; fi
+    if [ "$1" = all ]; then rm -rf "${G:?}"; else for d in $FOLDERS designs state installed new old; do rm -rf "${G:?}/$d"; done; fi
     sync; rm -rf "${T:?}"
     for d in run units state; do [ ! -e "$G/$d" ] || { echo "The files in /opt/garage could not be removed. Garage does not start any more. Restart the NAC, then uninstall again"; return 1; }; done
     echo "removed; the NAC's own pages are back after a restart$([ -d "$G/data" ] && echo ', the drives are still in /opt/garage/data')"
@@ -516,6 +579,7 @@ status() {
     if [ -e "$S/off" ]; then echo "switched OFF: $(cat "$S/off")$([ -e "$S/once" ] && echo ' - but the next start is a trial start')"; else echo "switched on"; fi
     if [ -e "$T/applied" ]; then echo "pages laid over at $(cat "$T/applied") s after the start"; else echo "no page laid over now"; fi
     echo "starts not confirmed: $(number "$S/starts"), starts with a crash: $(number "$S/crashes")"
+    [ ! -d "$G/designs" ] || design list | sed 's/^/design: /'
     parts=$(sed -n 's/^\([a-z]*\)=on.*/\1/p' "$G/garage.conf" | tr '\n' ' ')
     echo "version $(cat "$G/run/version" 2>/dev/null)$([ -s "$S/previous" ] && echo ", before it $(cat "$S/previous")"); parts that are switched on: ${parts:-none}"
     [ -s "$T/broken" ] && echo "!! a page could not be opened: $(head -n 1 "$T/broken" | cut -c1-60 | tr -dc 'A-Za-z0-9 .'). Install again"
@@ -537,7 +601,7 @@ status() {
 
 case $1 in
     start|guard|reader|on|once|try|status|mods|versions) "$1" ;;
-    off|install|uninstall|news|log) c=$1; shift; "$c" "$@" ;;
+    off|install|uninstall|news|log|design) c=$1; shift; "$c" "$@" ;;
     try-end) try_end ;;
-    *) sed -n '2,25p' "$0"; exit 2 ;;
+    *) sed -n '2,26p' "$0"; exit 2 ;;
 esac

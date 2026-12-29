@@ -15,6 +15,7 @@ Item {
     // "at least" and "about" are not in the font of the big numbers, and another, much bolder one would step in: they are drawn in the car's text font
     readonly property string sign: /^[\u2248\u2265] /.test(value) ? value.charAt(0) : ""
     readonly property real before: sign ? signLabel.width + size * 0.12 : 0
+    baselineOffset: number.y + number.baselineOffset
     implicitWidth: before + number.width + unitLabel.width + small
 
     Row {
