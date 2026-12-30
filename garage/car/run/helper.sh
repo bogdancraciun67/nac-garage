@@ -103,6 +103,16 @@ best() {
     say "best times deleted"
     answer 1 "The best times are deleted."
 }
+score() {                                       # night|quiz|yourself NUMBER: the best result of a game on the page Break. Only a better one is kept
+    part break; [ $# = 2 ] || refuse "Not a result."
+    case $1 in night|quiz|yourself) ;; *) refuse "Which game?" ;; esac
+    case $2 in ''|*[!0-9]*|0*|???????*) refuse "Not a result." ;; esac
+    old=; [ ! -s "$D/scores.txt" ] || old=$(tr -d '\r' <"$D/scores.txt") || refuse "It could not be saved."
+    is=$(printf '%s\n' "$old" | sed -n "s/^$1=\([0-9]\{1,6\}\)$/\1/p" | head -n 1)
+    [ "${is:-0}" -lt "$2" ] || answer 1 "Not better than before."
+    new=$(printf '%s\n' "$old" | with_line "$1" "$2" | sed '/^$/d') && [ -n "$new" ] && put "$D/scores.txt" "$new" || refuse "It could not be saved (no room?)."
+    answer 1 "Saved."
+}
 design() {                                      # NAME: this one opens together with Garage; live: the page Live, which is always there; none: the start page
     [ $# = 1 ] || refuse "Which design?"
     case $1 in live|none) ;; *) part designs ;; esac
@@ -121,7 +131,7 @@ design() {                                      # NAME: this one opens together 
 
 # ---- the mods ----
 folder() {                                      # NN -> d, id of the mod's folder; fails for a mod that cannot be changed from the screen
-    case $1 in 01) d=01-aa-autostart ;; 03) d=03-fullscreen ;; 05) d=05-speed-touch ;; 06) d=06-aa-cluster-map ;; 08) d=08-rear-camera ;; 09) d=09-themes-menus ;; 10) d=10-misc-stuff ;; 28) d=28-vp2-camera ;; *) return 1 ;; esac
+    case $1 in 01) d=01-aa-autostart ;; 03) d=03-fullscreen ;; 05) d=05-speed-touch ;; 06) d=06-aa-cluster-map ;; 08) d=08-rear-camera ;; 09) d=09-themes-menus ;; 10) d=10-misc-stuff ;; 28) d=28-vp2-camera ;; 29) d=29-aa-corner ;; *) return 1 ;; esac
     d=$F/$d
 }
 installed() { folder "$1" || refuse "This mod is not changed from the screen."; [ -f "$d/feature-apply.sh" ] || refuse "This mod is not installed."; }
@@ -230,8 +240,9 @@ crop() {                                        # X,Y,WIDTH,HEIGHT,Y2: since mod
 valid() {                                       # NN KEY VALUE -> how: cut: the lines CROP_...; line; new: a line that only newer versions of the mod have; or the line whose words hold it
     how=line
     case "$1 $2" in
-        "03 SIDEBARS"|"03 CARPLAY_FULLSCREEN"|"05 FULL_FRAME_RATE"|"05 FAST_TOUCH"|"05 AA_60FPS") number "$3" 0 1 ;;
+        "03 SIDEBARS"|"03 CARPLAY_FULLSCREEN"|"05 FULL_FRAME_RATE"|"05 FAST_TOUCH"|"05 AA_60FPS"|"29 SWIPE") number "$3" 0 1 ;;
         "05 CARPLAY_MAP_DRAG"|"06 CARPLAY_TURNS"|"10 CARPLAY_TEXT"|"10 CARPLAY_COVER"|"10 COVER_FRESH"|"10 AA_TRACK_TEXT") how=new; number "$3" 0 1 ;;
+        "10 NAVI_KEY") how=new; number "$3" 0 2 ;;
         "06 SRC_FULL") src_full "$3" ;;
         "06 CUT") how=cut; crop "$3" ;;
         "06 FULL_HEIGHT") number "$3" 300 480 && even "$3" ;;
@@ -394,7 +405,7 @@ case $1 in
         [ "$x" = end ] || refuse "Not understood."
         set -- $words
         case $what in
-            price|record|plug|best|design|mod|adjust|before|undo) $what "$@" ;;
+            price|record|plug|best|score|design|mod|adjust|before|undo) $what "$@" ;;
             keep) rm -f "$S/asking" "$T/ask"; flush "$S"; say "change kept"; answer 1 "Kept." ;;
             told) rm -f "$S/news"; flush "$S"; answer 1 "Told." ;;          # the start page has shown what is in it
             *) refuse "Not understood." ;;

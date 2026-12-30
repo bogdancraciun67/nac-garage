@@ -38,12 +38,14 @@ set "KEY="
 if exist "%WS%\%CAR%\.ssh_nac" set KEY=-i "%WS%\%CAR%\.ssh_nac"
 if not defined NAC_ADDRESS set "NAC_ADDRESS=192.168.4.2"
 set "OPT=-o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o StrictHostKeyChecking=accept-new -o HostKeyAlias=%ALIAS%"
+rem From the installer's window nobody could see a question for a password.
+if defined GARAGE_WINDOW set "OPT=%OPT% -o BatchMode=yes"
 
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
 set "DEST=%WS%\%CAR%\backup"
 mkdir "%DEST%" 2>nul
 if not exist "%DEST%\" (
-  echo Cannot create %DEST%
+  echo Cannot create "%DEST%"
   exit /b 1
 )
 set "FILE=%DEST%\nac-backup-%STAMP%.tar"

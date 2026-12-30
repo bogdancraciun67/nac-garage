@@ -66,6 +66,7 @@ Item {
         frost: tab.live.temp !== undefined && tab.live.temp <= 3
         y: tab.line - zero; width: tab.here
     }
+    Road { objectName: "road"; course: tab.course; u: tab.u; length: hills.length; x: 0; y: tab.line - tab.high + 8 * u; width: tab.here; height: tab.high * 0.75 }
     Rectangle { y: tab.line - height / 2; width: tab.here; height: Math.max(1, Math.round(1.5 * u)); color: "#d8f2ff"; opacity: 0.5 }
     Repeater {                                    // which moment of the drive stands where
         model: hills.length > 0 ? Land.times(hills.length) : []
@@ -128,6 +129,7 @@ Item {
         fuel ? [has.fuel, F.unit(d.litres, d.litres < 1 ? 2 : 1, "l")] : has.engine ? ["Electric", F.unit(F.electric(d), 0, "%")] : ["kWh per 100 km", d.moved ? F.perText(d) : F.NONE],
         fuel ? ["Coolant", F.unit(F.value(car, 403), 0, "\u00b0C")] : has.both && d.moved && F.allElectric(d) ? ["kWh per 100 km", F.perText(d)] : has.engine ? ["Petrol", F.unit(d.litres, d.litres < 1 ? 2 : 1, "l")] : ["Heating so far", full === undefined || d.gauge === undefined ? F.NONE : F.about(full * d.gauge / 100, full * d.gauge < 100 ? 2 : 1, "kWh")],
         fuel ? ["Engine starts", d.starts === undefined ? F.NONE : String(d.starts)] : has.both ? ["Without petrol", past && past.free ? T.freeText(past.free) : F.NONE] : live.cell !== undefined ? ["Battery", F.about(live.cell, 0, "\u00b0C")] : null,
+        live.height !== undefined ? ["Height", F.unit(live.height, 0, "m")] : null,
         ["Outside", F.unit(live.temp, 0, "\u00b0C")],
         cost ? ["Cost, about", cost] : null
     ].filter(function(x) { return x })

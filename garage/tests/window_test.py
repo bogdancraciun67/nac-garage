@@ -1,0 +1,194 @@
+"""window_test.py [a|b|c|d] [FOLDER FOR PICTURES] - a: car, connection, backup, try; b: install, trial starts, keep; c: what it shows, the drives, off and on; d: back, the wrong car, no answer, take it off. Clicks through the installer's window (tools/window.py). Its commands are really run, against the folder that stands for a NAC
+(laptop_run_test.py). No NAC, no car, no network; the window is invisible."""
+import importlib.util
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import traceback
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+APP = HERE.parent
+_spec = importlib.util.spec_from_file_location('run', HERE/'laptop_run_test.py')
+L = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(L)
+has = L.has
+
+
+def ok(name, is_, should=True):
+    L.ok(name, is_, should)
+
+words = sys.argv[1:]
+PART = words.pop(0) if words and words[0] in ('a', 'b', 'c', 'd') else ''
+OUT = Path(words[0]) if words else None
+seen = []                                                        # every sentence that was on the window
+
+
+def picture(w, name):
+    """the window as Windows draws it, also outside the screen"""
+    if not OUT:
+        return
+    import ctypes
+    from ctypes import wintypes as t
+    from PIL import Image
+    u, g = ctypes.windll.user32, ctypes.windll.gdi32
+    for f in (u.GetParent, u.GetDC, g.CreateCompatibleDC, g.CreateCompatibleBitmap, g.SelectObject):
+        f.restype = t.HANDLE
+    h = t.HWND(u.GetParent(t.HWND(w.root.winfo_id())))
+    r = t.RECT(); u.GetWindowRect(h, ctypes.byref(r)); wide, high = r.right-r.left, r.bottom-r.top
+    dc = t.HANDLE(u.GetDC(h)); m = t.HANDLE(g.CreateCompatibleDC(dc)); b = t.HANDLE(g.CreateCompatibleBitmap(dc, wide, high)); g.SelectObject(m, b)
+    u.PrintWindow(h, m, 2)
+    head = (ctypes.c_int32*10)(40, wide, -high, 1 | 32 << 16)
+    data = ctypes.create_string_buffer(wide*high*4); g.GetDIBits(m, b, 0, high, data, head, 0)
+    Image.frombuffer('RGB', (wide, high), data, 'raw', 'BGRX', 0, 1).save(OUT/f'{name}.png')
+
+
+def widgets(w):
+    for c in w.winfo_children():
+        yield c
+        yield from widgets(c)
+
+
+def main():
+    if not PART:
+        run = [subprocess.Popen([sys.executable, '-B', '-X', 'utf8', __file__, p, *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for p in 'abcd']
+        print(''.join(r.communicate()[0].decode('utf-8', 'replace') for r in run), end='')
+        return any(r.returncode for r in run)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        top = Path(folder).resolve()
+        for f in ('bin', 'sent'):
+            (top/f).mkdir()
+        (top/'fake.py').write_text(L.FAKE, encoding='utf-8')
+        (top/'bin/sleep').write_text('#!/bin/sh\nexec /usr/bin/sleep $(case $1 in 1) echo 0.05 ;; 2) echo 0.1 ;; 3) echo 0.15 ;; 60) echo 0.5 ;; *) echo "$1" ;; esac)\n', newline='\n')
+        for f in ('car', 'tools', 'VERSION'):
+            (shutil.copytree if (APP/f).is_dir() else shutil.copy)(APP/f, top/'garage'/f)
+        (top/'garage/tools/make_pages.py').write_text(L.MAKER)
+        old = sorted((APP/'versions').iterdir(), key=lambda f: [int(x) for x in f.name.split('.')])[-1]
+        shutil.copytree(old, top/'garage/versions'/old.name); (top/'garage/versions'/old.name/'make_pages.py').write_text(L.MAKER)
+        nac = L.Nac(top); nac.fresh(); shutil.rmtree(nac.ws); nac.ws.mkdir()
+        os.environ.update(nac.env())
+        (top/'saved.py').write_text(f'import sys, tarfile\nfrom pathlib import Path\nd = Path(r"{nac.ws}")/sys.argv[1]/"backup"; d.mkdir(parents=True, exist_ok=True)\n'
+                                   f'print("Connecting to the NAC of the", sys.argv[1], "and copying its settings to this PC.")\n'
+                                   f'with tarfile.open(d/"nac-backup-1.tar", "w") as t: t.add(r"{nac.r/L.MARK}", "{L.MARK}")\nprint("Saved")\n')
+        (top/'probe.cmd').write_text(f'@if exist "{top/"broken"}" (echo THE COPY IS NOT COMPLETE. Is the laptop on the board\'s Wi-Fi?& exit /b 1)\n@"{sys.executable}" "{top/"saved.py"}" %1 %2 || exit /b 1\n')
+        spec = importlib.util.spec_from_file_location('window', top/'garage/tools/window.py')
+        W = importlib.util.module_from_spec(spec); spec.loader.exec_module(W)
+        W.G.PROBE = top/'probe.cmd'
+        garage = lambda *more: subprocess.run([sys.executable, '-X', 'utf8', str(top/'garage/tools/garage.py'), 'ds-3', *more, '--yes'], stdin=subprocess.DEVNULL, capture_output=True).returncode
+        conf = nac.ws/'ds-3/garage.conf'
+        if PART != 'a':
+            ok('before this part: a car and its backup', (garage('new', 'electric'), subprocess.run(['cmd', '/c', str(top/'probe.cmd'), 'ds-3', 'backup'], capture_output=True).returncode), (0, 0))
+            conf.write_text(conf.read_text(encoding='utf-8').replace('\nlike=\n', '\nlike=e2008\n'), encoding='utf-8', newline='\n')
+        if PART in 'cd':
+            ok('... and Garage', garage('install'), 0); (nac.s/'good').write_text(nac.text(nac.g/'run/version')+'\n', newline='\n'); ok('... switched on', garage('on'), 0)
+        w = W.Window(place='+20+20'); w.root.attributes('-alpha', 0); w.root.lower()        # outside the screen Windows would not paint it
+        w.root.report_callback_exception = lambda *e: ok('a click that went wrong: '+''.join(traceback.format_exception(*e))[-900:], False)
+        texts = lambda: [str(c.cget('text')) for c in widgets(w.root) if c.winfo_class() in ('Label', 'Button', 'Checkbutton', 'Radiobutton') and str(c.cget('text'))]
+        said = lambda: ' | '.join(texts())
+
+        def wait(seconds=40):
+            end = time.time()+seconds
+            while time.time() < end:
+                w.root.update(); time.sleep(.02)
+                seen.extend(texts())
+                if not w.job or getattr(w, 'yes', None) and w.yes.winfo_exists():
+                    w.root.update(); seen.extend(texts())
+                    return
+            raise SystemExit(f'the window hangs: {w.page} {said()} {w.said}')
+
+        def press(words, then=True):
+            b = [c for c in widgets(w.root) if c.winfo_class() in ('Button', 'Checkbutton', 'Radiobutton') and str(c.cget('text')) == words]
+            ok(f'"{words}" is there on {w.page}', len(b), 1)
+            if not b:
+                raise SystemExit(said()+'\n----\n'+w.said)
+            b[0].invoke()
+            if then:
+                wait()
+        fits = lambda: max((c.winfo_rooty()+c.winfo_height() for c in widgets(w.body)), default=0) <= w.foot.winfo_rooty() and max((c.winfo_rootx()+c.winfo_width() for c in widgets(w.main)), default=0) <= w.root.winfo_rootx()+w.root.winfo_width()
+
+        def shot(name):
+            w.root.update(); w.root.update_idletasks(); ok(f'{name}: nothing is cut off', fits()); picture(w, name)
+        where = lambda: (w.page, ''.join(w.marks.values()))
+        broken = top/'fake.py'; whole = broken.read_text(encoding='utf-8')
+
+        if PART == 'a':
+            # ---- the car
+            shot('1-car'); ok('at first: which car?', where(), ('car', '123456')); has('the two that Garage knows', said(), 'Peugeot 508 Hybrid', 'Peugeot e-2008', 'Another car')
+            w.car = 'e2008'; w.another(); w.name.set('508'); press('Go on'); ok('a name that is refused: THE CAR FROM BEFORE STAYS', (w.car, w.page, (nac.ws/'508').exists()), ('e2008', 'car', False)); w.choose(''); w.go('car')
+            press('Another car \u2026'); shot('2-new'); w.name.set('My car!'); press('Go on'); has('a name that is no name', said(), 'Only small letters'); ok('nothing was made', list(nac.ws.iterdir()), [])
+            w.name.set('DS 3'); press('Electric'); ok('the sister cars are offered', w.twin.winfo_manager(), 'pack'); press('50 kWh battery and 100 kW motor: e-208, DS 3, Corsa-e, Mokka-e (up to 2023)'); press('Go on')
+            ok('its folder, its drive and its sister', [x in conf.read_text(encoding='utf-8').splitlines() for x in ('car=ds-3', 'powertrain=electric', 'like=e2008')], [True]*3)
+            ok('next: connect', where(), ('connect', '\u271323456')); shot('3-connect')
+            # ---- the connection and the backup
+            real, W.find_nac, W.quiet = W.find_nac, lambda: None, lambda *a, **k: (1, '')
+            press('Connect'); has('not on the board\'s Wi-Fi', said(), 'This laptop is not on the Wi-Fi OPEN-MY-NAC'); ok('still not connected', where()[0], 'connect'); shot('4-no-wifi')
+            W.find_nac = real; press('Connect'); ok('connected, and no backup yet', where(), ('backup', '\u2713\u23133456'.replace('\u2313', '\u2713'))); shot('5-backup')
+            (top/'broken').write_text(''); press('Back up'); has('a backup that broke off', said(), 'THE COPY IS NOT COMPLETE'); (top/'broken').unlink()
+            press('Back up'); ok('the backup, then the state of the NAC', where(), ('install', '\u2713\u2713\u2713456')); has('no Garage there', said(), 'No Garage on it yet'); shot('6-install')
+            # ---- try, install, and the first start
+            press('Only try it'); has('the question, in garage.py\'s own words', said(), 'Shall I go on?', "out of the NAC's memory", 'Only with the car parked'); press('Yes, go on'); ok('it is shown out of the memory', (nac.pages(), w.state['trying']), ('own own', True)); press('End the trial'); ok('and gone again', nac.pages(), 'stock stock')
+            press('Install'); shot('7-question'); press('No'); ok('NO: NOTHING IS DONE', (nac.g.exists(), nac.units(), where()), (False, 0, ('install', '\u2713\u2713\u2713456'))); has('and said', said(), 'Nothing was done.')
+        else:
+            press('Peugeot e-2008'); ok('a known car: next is the connection', where()[0], 'connect'); w.go('car'); press('ds-3 · Electric'); press('Connect')
+        if PART == 'b':
+            press('Install'); press('Yes, go on'); ok('installed', (nac.units(), nac.text(nac.s/'once'), where()), (5, 'yes', ('restart', '\u2713\u2713\u2713\u271356'))); shot('8-restart')
+            press('It is on again'); ok('not restarted yet: it stays here', where()[0], 'restart')
+            (nac.s/'once').unlink(); press('It is on again'); ok('restarted: does everything work?', where(), ('keep', '\u2713\u2713\u2713\u2713\u27136')); shot('9-keep')
+            press('Keep it'); ok('less than two minutes: one more trial start', (w.page, nac.text(nac.s/'off')), ('again', 'only trial starts so far')); shot('10-again'); press('Another trial start'); ok('it is prepared', (w.page, nac.text(nac.s/'once')), ('restart', 'yes'))
+            (nac.s/'once').unlink(); (nac.s/'good').write_text(nac.text(nac.g/'run/version')+'\n', newline='\n'); press('It is on again'); press('Keep it'); ok('SWITCHED ON', ((nac.s/'off').exists(), where()), (False, ('done', '\u2713'*6))); shot('11-done')
+        if PART == 'c':
+            ok('all steps are done', where(), ('done', '\u2713'*6))
+            # ---- what it shows, and the rest
+            press('What it shows'); shot('12-parts'); press('Break'); press('Designs'); press('Send to the car')
+            ok('the parts are on the car', re.findall(r'^(break|designs|sport)=(\w+)', nac.text(nac.g/'garage.conf'), re.M), [('sport', 'off'), ('designs', 'on'), ('break', 'on')]); ok('and like= is still there', 'like=e2008' in nac.text(nac.g/'garage.conf'))
+            press('More'); shot('13-more'); press('Look again'); has('look again', said(), f'Garage {w.new}, switched on'); press('Details'); has('the whole answer', w.said, 'installed in /opt/garage'); shot('14-details'); press('Back'); ok('and back', w.page, 'more')
+            press('Copy my drives'); has('the drives', said(), 'Your drives are on this PC'); ok('really', (nac.ws/'ds-3/garage-data').is_dir())
+            press('Safety net on'); has('the question', said(), 'After 2 starts of the NAC in a row that failed'); press('Yes, go on'); ok('the recovery is on', nac.text(nac.k/'mode'), 'on'); press('Safety net off'); ok('and only watches again', nac.text(nac.k/'mode'), 'watch')
+            (nac.s/'off').write_text('the last installation was not finished. Run install again\n', newline='\n'); press('Look again'); ok('NOT FINISHED: it can be installed once more', (w.done('install'), w.done('keep')), (False, False)); w.go(w.next()); shot('15-not-whole'); has('and why', said(), 'Install Garage', 'once more', 'the last installation was not finished')
+            press('Install'); press('Yes, go on'); ok('whole again', (w.done('install'), w.page, nac.text(nac.s/'off')), (True, 'restart', 'only trial starts so far')); (nac.s/'once').unlink(); (nac.s/'good').write_text(nac.text(nac.g/'run/version')+'\n', newline='\n'); press('It is on again'); press('Keep it'); press('More')
+            press('Switch off'); ok('off', (nac.s/'off').exists()); has('and said', said(), 'switched off'); press('Switch on'); ok('on again', (nac.s/'off').exists(), False)
+        if PART == 'd':
+            ok('all steps are done', where()[0], 'done')
+            press('More'); press('Go back'); press('Yes, go on'); ok('the version before', nac.text(nac.g/'run/version').split()[0], old.name)
+            ok('it has to prove itself again: restart', (w.page, w.aim), ('restart', old.name)); (nac.s/'once').unlink(); (nac.s/'good').write_text(nac.text(nac.g/'run/version')+'\n', newline='\n'); press('It is on again'); press('Keep it'); ok('THE OLDER VERSION IS SWITCHED ON', ((nac.s/'off').exists(), where()), (False, ('done', '\u2713'*6)))
+            w.go('install'); has('and the newer one is offered', said(), f'Garage {old.name} is on the car', f'Update to {w.new}'); w.aim = ''; ok('also when the window is opened anew', (w.next(), w.done('install')), ('install', False)); w.aim = old.name; w.go('more')
+            # ---- the wrong car, no answer, and the X in the middle of a command
+            (nac.r/L.MARK).write_bytes(b'02:00:00:12:34:57\0'); press('Look again'); has('another car: said', said(), 'THIS IS NOT THE NAC OF THE DS-3'); (nac.r/L.MARK).write_bytes(b'02:00:00:12:34:56\0')
+            broken.write_text('import sys; sys.exit(255)'); press('Look again'); has('no answer', said(), 'NO CONNECTION'); ok('it is not connected any more', w.nac, None); broken.write_text(whole, encoding='utf-8')
+            press('More'); press('Take it off'); ok('not connected: first that', where()[0], 'connect'); press('Connect'); press('More')
+            press('Take it off', False); w.close(); ok('X while something runs: it stays, and says so', bool(w.root.winfo_exists())); wait(); w.close(); has('X on the question: it says so', said(), 'Please say yes or no first'); ok('and is still there', bool(w.root.winfo_exists())); press('No'); has('no: nothing was done', said(), 'Nothing was done.'); ok('THE WINDOW IS ALIVE', (w.page, w.closing, w.job), ('more', False, None))
+            w.command(['status'], 'x', lambda *a: 1/0); wait(); has('a fault in the window itself: said', said(), 'Something went wrong in this window'); ok('... and it goes on', w.job, None); press('Connect'); press('More')
+            press('Take it off'); press('Yes, go on'); ok('GARAGE IS OFF, THE DRIVES STAY', (nac.units(), len(list((nac.r/'etc/systemd/system').glob('garage-rescue*'))), (nac.g/'run').exists(), (nac.g/'data').is_dir()), (0, 0, False, True)); shot('15-off')
+        ok('nobody has to know a command', sorted({x for x in seen if re.search(r'\.cmd|Traceback|CAR\b', x)}), []); ok('no sentence left empty', [x for x in seen if re.search(r'\u201c\u201d|  $', x)], [])
+        w.job = None; w.root.destroy()
+        if PART == 'a':
+            # ---- the real probe.cmd (both of them), from a folder as a second download gets it, for a car of any name
+            (top/'send.py').write_text('import io, sys, tarfile\no = io.BytesIO()\nwith tarfile.open(fileobj=o, mode="w") as t:\n    for n in ("etc/systemd/system", "Data/mnt-wt", "opt"):\n        i = tarfile.TarInfo(n); i.type = tarfile.DIRTYPE; t.addfile(i)\n'
+                                       f'open(r"{top/"line.txt"}", "w").write(" ".join(sys.argv[1:])); sys.stdout.buffer.write(o.getvalue())\n')
+            (top/'ssh.cmd').write_text(f'@"{sys.executable}" "{top/"send.py"}" %*\n')
+            for one in (APP.parent/'tools/nac-probe-kit/probe.cmd', APP.parent/'publish/parts/probe.cmd'):
+                if not one.exists():
+                    continue
+                place = top/'nac-garage-main (1)'; shutil.rmtree(place, ignore_errors=True); (place/'tools/nac-probe-kit').mkdir(parents=True); shutil.copy(one, place/'tools/nac-probe-kit')
+                probe = lambda car: subprocess.run(f'cmd /d /s /c ""{place/"tools/nac-probe-kit/probe.cmd"}" "{car}" backup"', capture_output=True, stdin=subprocess.DEVNULL, env={**os.environ, 'NACPROBE_TEST_SSH': str(top/'ssh.cmd'), 'GARAGE_WINDOW': '1'})
+                ok(f'{one.parent.name}: a car nobody has told of', (probe('ds-3').returncode, (place/'ds-3').exists()), (2, False))
+                (place/'ds-3').mkdir(); (place/'ds-3/garage.conf').write_text('car=ds-3\n'); done = probe('ds-3')
+                ok(f'{one.parent.name}: ITS BACKUP', (done.returncode, len(list((place/'ds-3/backup').glob('*.tar')))), (0, 1)); has('no hidden question for a password', (top/'line.txt').read_text(), 'BatchMode=yes', 'HostKeyAlias=nac-ds-3')
+                if done.returncode: print(done.stdout, done.stderr)
+                ok(f'{one.parent.name}: no such name', probe('DS 3').returncode, 2)
+            for name, age, want in (('ten days', 10, True), ('fifteen days', 15, False)):
+                f = next((nac.ws/'ds-3/backup').glob('*.tar')); then = time.time()-age*86400; os.utime(f, (then, then)); w = W.Window('ds-3', '+6000+200'); w.go('backup'); ok(f'a backup of {name}', (w.done('backup'), 'please make a new one' in ' '.join(str(c.cget('text')) for c in widgets(w.root) if c.winfo_class() == 'Label')), (want, not want)); w.root.destroy()
+            for text, want in (('Garage is not on this NAC', ('none', '')), ('switched OFF: from the laptop - but the next start is a trial start\ninstalled in /opt/garage (9 kB)\nversion 2.2 (a1b2c3d4), before it 2.0 (99999999); parts that are switched on: sport', ('there', '2.0')), ('Garage is switched OFF: recovery 2', ('off', ''))):
+                s = W.state_of(text); ok('state: '+text[:40], (bool(s[want[0]]), s['before'], s['known']), (True, want[1], True))
+        nac.end_processes()
+    print(f'window, part {PART}: {L.checks} checks, '+(f'{L.failed} FAILED' if L.failed else 'ALL PASSED'))
+    return L.failed > 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

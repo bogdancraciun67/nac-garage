@@ -1,9 +1,10 @@
-# Garage 2.3
+# Garage 2.4
 
 **An app of its own on the Peugeot NAC Wave 4 screen, in the car's own look.** It shows what the car knows but keeps to itself: energy or fuel used, range, every drive and what it cost, the 12 V battery, temperatures, sprint times. It also switches and adjusts your [nac_unchained](https://github.com/Omelnyk55/nac_unchained) mods from the driver's seat.
 
 - Made for the **508 Hybrid** and the **e-2008**. Since 2.3 also for **petrol, diesel and other hybrid or electric cars** with the same head unit.
-- **Ten designs** for the whole screen, from a 1984 GTI to a road book.
+- **New in 2.4: an installer with buttons.** One window that goes with you step by step, [see it here](#step-5-garage).
+- **Ten designs** for the whole screen, from a 1984 GTI to a road book, and **five games** for while you charge.
 - One more tile under **Applications › Vehicle Apps**. No coding.
 - It sends nothing to the car. It reads the messages that the head unit receives anyway, and after a start it asks the head unit once for the last values it knows, such as the battery's %.
 - No file of Peugeot's is changed. Garage's pages are laid over the originals only while the NAC runs, and it can be taken off completely.
@@ -19,11 +20,11 @@
 
 | Car | In the car | On the PC only |
 |---|---|---|
-| **508 Hybrid** (2020, 10-inch screen, VisioPark 2) | since 27 December 2026: Garage **1.8**, nac_unchained `243e08b` 01, 03, 05, 06 and 09, mod 28 | 1.9 to 2.3 |
-| **e-2008** (2021, VisioPark 1) | since 29 December 2026: Garage **2.2** with all its parts on, before it 2.0 since 28 December; nac_unchained 2.0 with 01, 03, 05, 06 and 08 | driving with 2.2, all of 2.3 |
-| **Any other car** | no | 2.3, petrol and diesel with a recorded drive of the 508 on its petrol engine |
+| **508 Hybrid** (2020, 10-inch screen, VisioPark 2) | since 27 December 2026: Garage **1.8**, nac_unchained `243e08b` 01, 03, 05, 06 and 09, mod 28 | 1.9 to 2.4 |
+| **e-2008** (2021, VisioPark 1) | since 29 December 2026: Garage **2.2** with all its parts on, before it 2.0 since 28 December; nac_unchained 2.0 with 01, 03, 05, 06 and 08 | driving with 2.2, all of 2.3 and 2.4 |
+| **Any other car** | no | 2.3 and 2.4, petrol and diesel with a recorded drive of the 508 on its petrol engine |
 
-**2.3 is the newest and hasn't run in a car yet.** If you prefer a version that has: `.\garage.cmd e2008 install 2.2` for the e-2008 (installed and looked at with the car parked, the first drive is still to come), `.\garage.cmd 508 install 1.8` for the 508. For the 508's exact mods take nac_unchained at commit `243e08b` ([ZIP](https://github.com/Omelnyk55/nac_unchained/archive/243e08b.zip)).
+**2.4 is the newest and hasn't run in a car yet,** only in an emulated head unit with the original software. If you prefer a version that has: `.\garage.cmd e2008 install 2.2` for the e-2008 (installed and looked at with the car parked, the first drive is still to come), `.\garage.cmd 508 install 1.8` for the 508. For the 508's exact mods take nac_unchained at commit `243e08b` ([ZIP](https://github.com/Omelnyk55/nac_unchained/archive/243e08b.zip)).
 
 ### What the e-2008 showed
 
@@ -43,6 +44,7 @@ With 2.2 in the parked car, the head unit answered the question for the last kno
 
 | Version | Date | What is new | In a car |
 |---|---|---|---|
+| **2.4** | 30 December 2026 | an installer with buttons, five games for while the car stands, the month in review, hills (metres up and down), the Navi key of nac_unchained 2.1 | not yet |
 | **2.3** | 29 December 2026 | the installer takes any car with this NAC, pages for petrol and diesel cars, nine more designs | not yet |
 | **2.2** | 29 December 2026 | what speed costs ("110 instead of 120 km/h: ≈ 14 km more"), the battery over the months, your regular drives, the 508's kWh during the whole drive | e-2008, parked so far |
 | **2.1** | 29 December 2026 | page *Live*, battery % on every page, kW and kWh for the e-2008, range on each kind of road, how fast it could charge, Horizon over the whole width | as part of 2.2 |
@@ -50,7 +52,7 @@ With 2.2 in the parked car, the head unit answered the question for the last kno
 | **1.9** | 28 December 2026 | moves the cluster map of nac_unchained 2.0. First version on GitHub | no |
 | **1.8** | 27 December 2026 | switches and adjusts mod 28, says when a mod has switched itself off | 508 |
 
-1.8, 2.0 and 2.2 are kept in [garage/versions](garage/versions), so `back` and, for example, `install 2.2` work. 1.9 is in this repository's [history](../../commits/main).
+1.8, 2.0, 2.2 and 2.3 are kept in [garage/versions](garage/versions), so `back` and, for example, `install 2.2` work. 1.9 is in this repository's [history](../../commits/main).
 
 ## Another car? 208, 308, 3008, 5008 …
 
@@ -60,6 +62,8 @@ Since 2.3 the installer takes **any car with NAC Wave 4 and firmware 44.07.33.32
 cd garage
 .\garage.cmd 3008 new petrol
 ```
+
+In the installer's window it is the button **Another car**.
 
 `petrol`, `diesel`, `hybrid` or `electric`. This only makes a folder `3008` with its settings on your PC. After that, write `3008` instead of `508` in all commands on this page. With the small 7-inch screen (800 × 480) put a 7 behind it: `new petrol 7`.
 
@@ -94,6 +98,27 @@ Each one fills the whole screen. You choose on the page *Designs*, and one of th
 
 These show an e-2008. The 508 has the same ten, with its petrol engine in orange.
 
+### Break: five games
+
+Something to do while the car charges. **Only while it stands:** as soon as it moves, or you select reverse, the game is gone. Without a speed from the car it doesn't open. No sound. Off until you switch it on.
+
+| | |
+|---|---|
+| ![Break](pictures/break.png) **Break** | ![Beat yourself](pictures/game-yourself.jpg) **Beat yourself:** your own last drive once more, with less energy |
+| ![Night run](pictures/game-night.jpg) **Night run** | ![Duel](pictures/game-duel.jpg) **Duel:** driver against passenger, or against the car |
+| ![Do you know your car?](pictures/game-quiz.jpg) **Do you know your car?** Ten questions about your own drives | ![Campfire](pictures/game-fire.jpg) **Campfire:** just sit and look |
+
+### The month in review, and hills
+
+| | |
+|---|---|
+| ![Month in review](pictures/month-in-review.png) **The month in review:** *Drives* › *History*, a tap on a month. The larger the dot, the longer the way | ![Month in review, 508](pictures/month-in-review-508.png) **The same for the 508:** orange are the days with petrol |
+| ![Hills](pictures/hills.png) **Hills:** metres up and down, and what you would have used on the flat |  |
+
+*Hills* asks the head unit's own position service for the height. **I don't know yet whether a real car answers.** Only heights are kept, never where you were. Off until you switch it on.
+
+These pictures are drawn on the PC, with invented values.
+
 ### Petrol and diesel cars
 
 The same pages and designs with the tank instead of the battery and litres instead of kWh. Drawn on the PC, with invented values: no such car has run Garage yet.
@@ -108,7 +133,7 @@ The same pages and designs with the tank instead of the battery and litres inste
 
 ### The electric car: e-2008
 
-Garage 2.2, page by page; 2.3 has changed nothing here. These pictures are drawn on the PC from Garage's real pages, not photographed in the car. Most values are invented, so that the pages look like after some months. The drive of 24.9 km with 15.8 kWh/100 km is a real one of the e-2008. "≈" means calculated: the car doesn't send its battery power in kW, so Garage works it out.
+Garage 2.2, page by page; 2.3 and 2.4 have changed little here. These pictures are drawn on the PC from Garage's real pages, not photographed in the car. Most values are invented, so that the pages look like after some months. The drive of 24.9 km with 15.8 kWh/100 km is a real one of the e-2008. "≈" means calculated: the car doesn't send its battery power in kW, so Garage works it out.
 
 ![Horizon](pictures/horizon.png)
 
@@ -263,6 +288,18 @@ More about it: [vp2-camera/README.md](vp2-camera/README.md).
 
 ### Step 5: Garage
 
+**With buttons.** Double-click **`Garage Installer.cmd`** in the folder `garage`. It asks which car, connects, makes the backup of step 2 if there is no fresh one, installs, tells you when to restart, and asks at the end whether to keep it.
+
+![The installer, from choosing the car to the finished installation](pictures/garage-installer.gif)
+
+*The real window, recorded against a simulated head unit on a PC. The waiting is cut short: in the car the backup and the installation take a few minutes each.*
+
+- If Python is missing, it offers to install it.
+- Nothing is changed without your "Yes".
+- **What it shows** switches on Designs, Break, Hills, Sport and the rest (step 6). **More** has your drives, the way back and taking it off.
+
+**With commands,** the same thing:
+
 ```
 cd garage
 .\garage.cmd 508 status
@@ -270,7 +307,7 @@ cd garage
 .\garage.cmd 508 rescue on
 ```
 
-`install` takes 2.3. For a version that has already run in a car, add its number (see [Tested on](#tested-on)).
+`install` takes 2.4. For a version that has already run in a car, add its number (see [Tested on](#tested-on)).
 
 Restart the NAC. This is a **trial start**: look at **Applications › Vehicle Apps › Garage** and leave the NAC on for at least two minutes. If you like it:
 
@@ -280,7 +317,9 @@ Restart the NAC. This is a **trial start**: look at **Applications › Vehicle A
 
 Without this `on`, the next start is without Garage again.
 
-### Step 6: switch on the mod switches, Sport, Settings and Designs
+### Step 6: switch on the mod switches, Sport, Settings, Designs, Break and Hills
+
+In the installer's window: **What it shows**, tick what you want, **Send to the car**. With commands:
 
 These parts come switched off. In the folder you unpacked there is now a file `508\garage.conf`; `install` has made it. Open it and change what you want:
 
@@ -290,9 +329,11 @@ settings=on
 switches=on
 adjust=on
 designs=on
+break=on
+height=on
 ```
 
-`switches` is for the switches on the page *Mods*, `adjust` for the page *Adjust*, `designs` for the ten designs. Then send the file:
+`switches` is for the switches on the page *Mods*, `adjust` for the page *Adjust*, `designs` for the ten designs, `break` for the games, `height` for the hills. Then send the file:
 
 ```
 .\garage.cmd 508 settings
@@ -345,6 +386,7 @@ In the folder `garage`. `try`, `install`, `back` and `uninstall` say what they w
 - The e-2008 sends no kW either. Its kW, its split into motor, climate and the rest, the battery's temperature, the range by road and speed and the charging power are **calculated**. The first numbers behind them come from two drives and from published measurements; Garage corrects some of them with each drive.
 - Your drives stay on the NAC. Garage doesn't use the internet and sends nothing anywhere.
 - The pages are in English, whatever language the NAC speaks.
+- *Mods* already knows a mod 29, battery and range in the corner of Android Auto. It is mine and not published yet: it has to run in a car first.
 - After a new release of nac_unchained, Garage lists mods it doesn't know yet, but doesn't change them.
 
 ## Found a problem?
@@ -355,12 +397,12 @@ Open an [issue](../../issues) with your car, the firmware, the output of `.\gara
 
 | Folder | What is in it |
 |---|---|
-| `garage/car` | what goes onto the NAC: pages (QML), the designs, the reader and its two helpers, start scripts, the recovery |
+| `garage/car` | what goes onto the NAC: pages (QML), the designs, the reader and its three helpers, start scripts, the recovery |
 | `garage/reader` | source of the reader and its helpers (C). `garage/tools/build.sh` compiles it with zig |
 | `garage/design/shared` | the shared parts of the designs; `garage/tools/make_designs.py` copies them into each one |
-| `garage/tools` | `garage.py`, which is behind `garage.cmd`, and `make_pages.py`, which adds the tile to a copy of your NAC's own page |
-| `garage/versions` | 1.8, 2.0 and 2.2, the versions that have run in a car |
-| `garage/tests` | tests without a car: `node pages_test.js`, `node trips_test.js`, `python -X utf8 laptop_test.py`, `python -X utf8 laptop_run_test.py`, `bash rescue_test.sh`. The last two need Git for Windows |
+| `garage/tools` | `window.py`, the installer's window; `garage.py`, which is behind it and behind `garage.cmd`, and `make_pages.py`, which adds the tile to a copy of your NAC's own page |
+| `garage/versions` | 1.8, 2.0 and 2.2, which have run in a car, and 2.3, the first one for other cars |
+| `garage/tests` | tests without a car: `node pages_test.js`, `node trips_test.js`, `node games_test.js`, `python -X utf8 window_test.py`, `python -X utf8 laptop_test.py`, `python -X utf8 laptop_run_test.py`, `bash rescue_test.sh`. `window_test.py` and the last two need Git for Windows |
 | `vp2-camera` | mod 28 |
 
 There is no file of Peugeot's in this repository. Your PC makes the changed page from your own NAC's files, and only if their checksums are those of firmware 44.07.33.32.
@@ -380,7 +422,7 @@ This app stands on the work of others:
 
 No code of these projects is in this repository. If you like Garage, give them a star too.
 
-**Who made it:** the ideas, the two cars and every test in them are [bogdancraciun67](https://github.com/bogdancraciun67)'s. The code, the tests on the PC and this page were written by [Claude Code](https://claude.com/claude-code), Anthropic's coding assistant.
+**Who made it:** Garage is [bogdancraciun67](https://github.com/bogdancraciun67)'s project: the ideas, the decisions, the two cars, and all the testing and checking in them. The code was written with [Claude Code](https://claude.com/claude-code) as a tool.
 
 ## Licence
 

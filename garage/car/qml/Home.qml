@@ -30,7 +30,7 @@ Item {
     readonly property bool asks: reader.live.remind !== undefined
     readonly property bool plug: asks && !noted
     onAsksChanged: if (!asks) noted = false       // the next time it is said again
-    function part(name) { return conf[name] === "on" }       // the parts of garage.conf: sport, settings, switches, adjust, designs
+    function part(name) { return conf[name] === "on" }       // the parts of garage.conf: sport, settings, switches, adjust, designs, break
 
     Component.onCompleted: {
         reader.read("/opt/garage/garage.conf", function(text) {
@@ -114,7 +114,7 @@ Item {
             id: grid
             visible: garage.read
             anchors { fill: parent; topMargin: ScreenInfo.dpiPx(8); bottomMargin: ScreenInfo.dpiPx(8) }
-            columns: garage.part("designs") || garage.has.known ? 5 : 4
+            columns: Math.max(garage.part("designs") || garage.has.known ? 5 : 4, Math.ceil(visibleChildren.length / 2))        // two rows, however many tiles there are
             property int w: width / columns         // whole pixels: otherwise the thin line under an icon may be lost
             property int h: height / 2
             Tile {
@@ -151,6 +151,7 @@ Item {
             Tile { width: grid.w; height: grid.h; visible: garage.has.massage; icon: "seat_right"; text: "Massage"; value: "passenger"; onTapped: garage.massage("passenger") }
             Tile { width: grid.w; height: grid.h; visible: garage.part("settings"); icon: "settings"; text: "Settings"; onTapped: garage.open("Settings") }
             Tile { width: grid.w; height: grid.h; visible: garage.part("sport"); icon: "sport"; text: "Sport"; onTapped: garage.open("Sport") }
+            Tile { width: grid.w; height: grid.h; visible: garage.part("break"); icon: "break"; text: "Break"; onTapped: garage.open("Break") }
             // the car's own screens; beside the two massage tiles there is no room for them, they stay within reach on the page "My car". The electric car's trip computer has nothing to add (the page "Trips" has its numbers), so there is no way to it
             Tile { width: grid.w; height: grid.h; visible: garage.has.battery && !(garage.has.massage && garage.part("settings")); icon: "image://ambiance/PP_secondary/Hybride"; text: "Energy"; onTapped: garage.open("energy") }
             Tile { width: grid.w; height: grid.h; visible: !garage.has.climate && !(garage.has.massage && garage.part("sport")); icon: "image://ambiance/PP_secondary/ODB"; text: "Trip computer"; onTapped: garage.open("trip") }

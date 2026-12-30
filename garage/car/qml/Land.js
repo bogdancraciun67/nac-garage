@@ -44,6 +44,19 @@ function whole(drive, n) {                        // an older drive from its fir
     for (var i = 0; i < n; i++) out.push(between(c.up, i / (n - 1) * Math.max(0, c.up.length - 1)))
     return out
 }
+function road(high, side, now, end) {              // the height of the road: [[0..1 from left to right, 0 lowest..1 highest], ...] in pieces, null where it is not known. end: metres above the start now
+    var known = (high || []).filter(function(x) { return x !== null }), out = [], piece = null
+    if (known.length < 3) return []
+    if (end !== undefined) known.push(end)
+    var low = Math.min.apply(null, known), most = Math.max.apply(null, known), span = Math.max(40, most - low), from = low - (span - (most - low)) / 2       // little ups and downs stay little: 40 m at least
+    high.forEach(function(x, i) {
+        if (x === null) { piece = null; return }
+        if (!piece) out.push(piece = [])
+        piece.push([place(now - Math.min(now, (i + 0.5) * side), now), (x - from) / span])
+    })
+    if (piece && end !== undefined) piece.push([1, (end - from) / span])
+    return out.filter(function(p) { return p.length > 1 })
+}
 function smooth(list, reach) {                    // round tops instead of teeth
     var out = [], weight = [], sum = 0, i, j
     for (j = -reach; j <= reach; j++) { weight.push(Math.exp(-4.5 * j * j / (reach * reach))); sum += weight[weight.length - 1] }

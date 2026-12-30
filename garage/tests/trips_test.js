@@ -221,4 +221,49 @@ ok('two % in the same second', C.measured([[0, 30], [9, 31], [9, 32], [100, 33]]
         ok(`always a number (${temp})`, [z.own, z.from, z.to, z.heat, z.one].every(n => isFinite(n) && n >= 0) && z.from <= z.to, z) }
 }
 
+// hills
+const L = load('Land.js', {}), up = (more) => Object.assign({km: 10, highkm: 9.8, climb: 180, fall: 60, rise: 120, used: 2, back: 0.2, byengine: 0, from: 'counter', sure: 10}, more)
+r = F.hill(up(), 1640)
+near('the energy of 120 m', r.kwh, .536, .001); near('without the climb', r.flat, 18 - 5.36, .01)
+ok('in words', F.hillText(r) === '180 m up \u00b7 60 m down' && F.flatText(r, up()) === '\u2248 12.6 on the flat, without the climb', [F.hillText(r), F.flatText(r, up())])
+ok('downhill it would have been more', F.hill(up({rise: -120}), 1640).flat > 23)
+ok('up and down again: nothing to say', F.flatText(F.hill(up({rise: 3}), 1640), up()) === '')
+ok('the height for a part of the way only: nothing', F.hill(up({highkm: 8.9}), 1640) === undefined && F.hill(up({highkm: undefined}), 1640) === undefined && F.hill({}, 1640) === undefined)
+ok('a car whose weight is not known: metres only', F.hill(up(), 0).flat === undefined && F.hill(up(), 0).up === 180)
+ok('the petrol engine ran: no kWh on the flat', F.hill(up({starts: 1}), 1850).flat === undefined && F.hill(up({enginesecs: 9}), 1850).flat === undefined)
+ok('more energy in the climb than used: nothing', F.hill(up({rise: 900}), 1640).flat === undefined)
+const kept24 = '1766400000;600;500;10.00;2.0;0.2;0;0;0;10;0;0;80;76;5' + ';'.repeat(27) + '10.00;;;180;60;120;9.80;1,,5\n'
+r = F.drives(kept24, true)[0]
+ok('from the file', r.climb === 180 && r.fall === 60 && r.rise === 120 && r.highkm === 9.8 && JSON.stringify(r.high) === '[1,null,5]', r)
+ok('a line of an older Garage', F.drives(kept24.replace(/;180;.*/, ''), true)[0].climb === undefined && F.drives(kept24.replace(/;180;.*/, ';;;;;'), true)[0].highkm === undefined)
+const way = {list: [up({climb: 100, fall: 20}), up({climb: 120, fall: 30}), up({climb: 300, fall: 40, highkm: 2}), up({climb: 110, fall: 40})]}
+ok('a way: the middle one', T.hillsOf(way) === '110 m up, 30 m down', T.hillsOf(way)); ok('a way without heights', T.hillsOf({list: [{km: 5}]}) === '')
+r = L.road([0, 10, null, 30, 40, 100], 60, 330, 120)
+ok('the road in pieces', r.length === 2 && r[0].length === 2 && r[1].length === 4 && r[1][3][0] === 1 && r[1][3][1] === 1 && r[0][0][1] === 0 && r[0][0][0] < r[0][1][0], r)
+r = L.road([0, 1, 2, 1], 60, 240, 1); ok('a flat road stays flat', r[0].every(p => p[1] > .4 && p[1] < .6), r)
+ok('too few heights: no line', L.road([0, 5], 60, 120, 5).length === 0 && L.road(undefined, 60, 9).length === 0 && L.road([null, null, null], 60, 180).length === 0)
+for (const [name, kg] of [['508', 1850], ['e2008', 1640]]) ok('the weight of the ' + name, load('Car.js', {}).of({car: name}).mass === kg)
+ok('another car has none, a sister has it', load('Car.js', {}).of({car: 'x', powertrain: 'petrol'}).mass === 0 && load('Car.js', {}).of({car: 'e208', powertrain: 'electric', like: 'e2008'}).mass === 1640)
+
+// a month in review
+const E = {both: false, fuelOnly: false, engine: false}, H = {both: true, fuelOnly: false, engine: true, fuel: 'Petrol'}, P = {both: false, fuelOnly: true, engine: true, fuel: 'Petrol'}
+const m = (day, km, used, more) => Object.assign({start: Date.UTC(2026, 11, day, 10) / 1000, zone: 0, secs: 1800, km, used, back: 0, byengine: 0, litres: 0, ekm: km, from: 'counter', sure: km, enginesecs: 0, temp: 5}, more)
+const nov = day => ({start: Date.UTC(2026, 10, day, 10) / 1000}), six = [m(28, 10, 1.5), m(26, 40, 8), m(20, 12, 2.4), m(20, 8, 1.2, {temp: 9}), m(3, 3, .3), m(1, 20, 4)]
+const early = [2, 5, 9, 11, 25, 27, 29, 30].map(d => m(d, 10, 2, nov(d)))
+r = T.review(six, early, 2026, 11, now, E)
+ok('the days', r.days.length === 31 && r.days[19].km === 20 && r.days[1].km === 0 && r.on === 5 && r.first === 1, r.days)       // 1 December 2026: a Tuesday
+ok('the same days of the month before', r.open === 28 && r.other.drives === 6 && r.other.km === 60, r.other)
+near('as the page History has it', r.one.per, F.per100(F.sum(six)), 1e-9); near('the warmth by the way', r.one.temp, (5 * 85 + 9 * 8) / 93, 1e-9)
+ok('the longest and the best', r.longest.km === 40 && r.best === six[0], [r.longest, r.best])
+r = T.review(six, early, 2026, 11, new Date(2027, 0, 3), E); ok('a month that is over: all of the one before', r.open === 0 && r.other.drives === 8)
+r = T.review(six.slice(0, 4), early, 2026, 11, now, E); ok('too few drives', !r.other && !r.best && !r.longest && r.one.km === 70)
+r = T.review(six, early.slice(0, 3), 2026, 11, now, E); ok('too few before', !r.other && !!r.best)
+r = T.review([], [], 2026, 11, now, E); ok('none', r.on === 0 && r.one.km === 0 && r.one.per === undefined)
+const mixed = six.map((d, i) => i === 1 ? {...d, litres: 1.5, enginesecs: 900, ekm: 10, starts: 1, used: 1} : d)
+r = T.review(mixed, [], 2026, 11, now, H); near('a hybrid: without its petrol drives', r.one.per, 100 * 9.4 / 53, 1e-9); ok('the day with petrol', r.days[25].petrol && !r.days[27].petrol && r.best !== mixed[1])
+r = T.reviewRows(T.review(mixed, early, 2026, 11, now, H), H, [], ['12.00 lei', '9.00 lei'])
+ok('the lines of a hybrid', JSON.stringify(r.map(x => x[0])) === '["Distance","Electric","kWh/100 km","Petrol","Outside","Cost, about"]' && r[3][1] === '1.5 l' && r[5][2] === '9.00 lei', r)
+r = T.review(six.map(d => ({...d, used: undefined, back: undefined, litres: d.km * .06, from: undefined, enginesecs: 900})), [], 2026, 11, now, P)
+ok('the lines of a petrol car', T.reviewRows(r, P, [], ['', '']).map(x => x.join(' ')).join('|') === 'Distance 93 km|Drives 6|l/100 km 6.0|Petrol 5.6 l|Outside 5 \u00b0C', T.reviewRows(r, P, [], ['', '']))
+
 console.log(checks + ' checks, ' + (bad ? bad + ' FAILED' : 'ALL PASSED')); process.exit(bad ? 1 : 0)

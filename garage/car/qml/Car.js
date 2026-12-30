@@ -10,13 +10,14 @@
 // map: how fast its battery can be charged at which % and temperature is known (Charge.js), and the recorder says about how warm it is (reader/cell.h).
 // reach: kWh in 1 % of the battery while driving at 1 degree; with it the range on each kind of road is worked out (Reach.js). Found on 29 December 2026: 11 % for 3.9 kWh, and the car's own
 // range (86 km with 36 % at 15.9 kWh/100 km) says the same.
+// mass: kg with one person in it, about (Peugeot's data sheets). What a climb costs (Format.js, hill).
 // scale: what the needle of the 508's own power gauge means in kW, because this car does not say its battery's power. The needle shows the share of the full
 // power of the chosen drive mode, so 1 % is worth more in Hybrid (225 hp) than in Electric (110 hp). modes: [needle %, kW], straight lines between them;
 // km: kWh in one km of range won. Worked out from two recorded drives (reports/508 - kW from the needle.md). Without heating, lights and computers.
 var CARS = {
-    "508":   {kind: "hybrid",   name: "508 Hybrid", massage: true,  carline: 30, percent: 0.10,      // carline: number of the car's own pictures; percent: kWh in 1 % of the battery, about
+    "508":   {kind: "hybrid",   name: "508 Hybrid", massage: true,  carline: 30, percent: 0.10, mass: 1850,      // carline: number of the car's own pictures; percent: kWh in 1 % of the battery, about
               scale: {modes: {7: [[0, 0], [100, 32], [200, 77]], 9: [[0, 0], [125, 81], [200, 81]]}, km: 0.18}},
-    "e2008": {kind: "electric", name: "e-2008",     massage: false, carline: 25, percent: 0.45, map: true, reach: 0.38}
+    "e2008": {kind: "electric", name: "e-2008",     massage: false, carline: 25, percent: 0.45, map: true, reach: 0.38, mass: 1640}
 }
 var NAMES = {petrol: "Petrol", diesel: "Diesel", hybrid: "Hybrid", electric: "Electric", unknown: "Car not known"}
 var LITRE = {petrol: 8.9, diesel: 10.0}           // kWh of energy in a litre, about
@@ -28,7 +29,7 @@ function kind(conf) {
 }
 function of(conf) {
     var k = kind(conf), known = k !== "unknown", own = CARS[conf.car], twin = CARS[conf.like]
-    var car = own ? own : twin && twin.kind === k ? {scale: twin.scale, percent: twin.percent, map: twin.map, reach: twin.reach} : {}
+    var car = own ? own : twin && twin.kind === k ? {scale: twin.scale, percent: twin.percent, map: twin.map, reach: twin.reach, mass: twin.mass} : {}
     if (!own) { car.massage = conf.massage === "on"; car.name = /^[a-z0-9-]+$/.test(conf.car || "") ? title(conf.car, k) : "" }
     return {
         kind: k,
@@ -45,6 +46,7 @@ function of(conf) {
         percent: known && car.percent || 0,            // kWh in 1 % of the battery, until the drives say it
         map: known && !!car.map,                       // what a fast charger can give: the map of the battery
         reach: known && car.reach || 0,                // how far it goes on each kind of road
+        mass: known && car.mass || 0,                  // what a climb costs
         massage: known && !!car.massage,
         carline: known && car.carline || 0,            // 0: no pictures of its drive
         name: known && car.name || NAMES[k]

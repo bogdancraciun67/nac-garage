@@ -10,7 +10,7 @@
 #   try | try-end            everything from memory, nothing kept: gone after a restart of the NAC
 #   install DIR | uninstall [all]     DIR: the unpacked version, also an older one; uninstall keeps the drives, "all" does not
 #   design list | add DIR | remove NAME       pictures over the whole screen, each in a folder of its own with its own list of checksums
-#   status | mods | versions          mods: the state of the mods of nac_unchained and of our own (28), as the pages read it
+#   status | mods | versions          mods: the state of the mods of nac_unchained and of our own (28, 29), as the pages read it
 #
 # When it switches itself off (then it takes a new trial start): 3 starts in a row that were not confirmed, a program that crashed in
 # 2 starts in a row while Garage's pages were laid over, or a file of its own that is damaged.
@@ -31,7 +31,7 @@ RESTART=${GARAGE_RESTART:-systemctl restart}
 DEVICE=${GARAGE_DEVICE:-/dev/vuc_spy}           # the car's messages
 PAGES=$G/pages/pages.txt                        # one line a page: md5 stock, md5 changed, place, file, program, unit
 F=$R/opt/nac-unchained/features                 # the mods of nac_unchained, a folder each; switched off by a file DISABLED in it
-MODS="01-aa-autostart 02-wireless-aa 03-fullscreen 04-cluster-nav 05-speed-touch 06-aa-cluster-map 07-debloat 08-rear-camera 09-themes-menus 10-misc-stuff 28-vp2-camera"      # those this version of Garage knows
+MODS="01-aa-autostart 02-wireless-aa 03-fullscreen 04-cluster-nav 05-speed-touch 06-aa-cluster-map 07-debloat 08-rear-camera 09-themes-menus 10-misc-stuff 28-vp2-camera 29-aa-corner"      # those this version of Garage knows
 BANDS=$R/tmp/nacu-projection                    # mod 03: 1 = the two climate bands are hidden, 0 = as always. A design (car/qml/Bands.qml) writes it too
 NAC=$R/var/lib/systemd/system_status.txt        # a line "RECOVER: unit:rule" each time the NAC's own recovery had to act
 umask 022
@@ -157,7 +157,7 @@ set_now() {                                     # set|rest NN "KEY":"VALUE",...:
         function other(k, v) { gsub(/[^A-Za-z0-9 .,_=:\/+-]/, "", v); sub(/ +$/, "", v); if (o != "") o = o ","; o = o "\"" k "\":\"" substr(v, 1, 60) "\"" }
         function end() { if (s != "") print "set", i, s; if (o != "") print "rest", i, o; s = o = "" }
         $1 == "FILE" { end(); i = $2; next }
-        /^(SIDEBARS|CARPLAY_FULLSCREEN|FULL_FRAME_RATE|FAST_TOUCH|AA_60FPS|SRC_FULL|FULL_HEIGHT|CROP_FULL|CROP_FULL_ROUTE|SIZE_FULL|CARPLAY_CLUSTER_FPS|CARPLAY_MAIN_FPS|TURNS|CLUSTER_PICTURE|CARPLAY_TURNS|CARPLAY_MAP_DRAG|CARPLAY_TEXT|CARPLAY_COVER|COVER_FRESH|AA_TRACK_TEXT)=/ { v = substr($0, index($0, "=") + 1); sub(/[ \t]+#.*$/, "", v); add(substr($0, 1, index($0, "=") - 1), v); next }
+        /^(SIDEBARS|CARPLAY_FULLSCREEN|FULL_FRAME_RATE|FAST_TOUCH|AA_60FPS|SRC_FULL|FULL_HEIGHT|CROP_FULL|CROP_FULL_ROUTE|SIZE_FULL|CARPLAY_CLUSTER_FPS|CARPLAY_MAIN_FPS|TURNS|CLUSTER_PICTURE|CARPLAY_TURNS|CARPLAY_MAP_DRAG|CARPLAY_TEXT|CARPLAY_COVER|COVER_FRESH|AA_TRACK_TEXT|NAVI_KEY|SWIPE)=/ { v = substr($0, index($0, "=") + 1); sub(/[ \t]+#.*$/, "", v); add(substr($0, 1, index($0, "=") - 1), v); next }
         /^(PICTURE|WORDS)="/ { sub(/^[A-Z]*="/, ""); sub(/".*$/, ""); n = split($0, w, " "); for (k = 1; k <= n; k++) {
             p = index(w[k], "="); if (w[k] ~ /^(theme|density|inset_bottom|zoom|zoomy|rcas|fullscreen|contrast|vibrance|black|denoise|double_click_camera)=/) add(substr(w[k], 1, p - 1), substr(w[k], p + 1)); else if (w[k] ~ /^[A-Za-z0-9_]+=/) other(substr(w[k], 1, p - 1), substr(w[k], p + 1)) }
             next }
@@ -396,9 +396,13 @@ reader() {
     n=0; while [ ! -e "$DEVICE" ] && [ $n -lt 60 ]; do sleep 1; n=$((n+1)); done       # early after the start the car's messages may not be there yet
     [ -e "$T/applied" ] || exit 0               # switched off meanwhile
     cd / || exit 0
-    if [ -x "$G/bin/garage-song" ] && grep -q '^designs=on' "$G/garage.conf" 2>/dev/null; then      # which song plays, for the designs. It ends together with the recorder, and nothing waits for it
-        trap '' CHLD; "$G/bin/garage-song" -r "$T" </dev/null >/dev/null 2>&1 &
-    fi
+    song= height=; rm -f "$T/height"
+    [ ! -x "$G/bin/garage-song" ] || ! grep -q '^designs=on' "$G/garage.conf" 2>/dev/null || song=yes           # which song plays, for the designs
+    [ ! -x "$G/bin/garage-height" ] || ! grep -q '^height=on' "$G/garage.conf" 2>/dev/null || height=yes        # how high the car is, for the hills of a drive
+    # Both end together with the recorder, and nothing waits for them. FROM THE TRAP ON NO OTHER COMMAND: the NAC's shell waits for one until all its children have ended, so until these two do: for ever
+    trap '' CHLD
+    if [ -n "$song" ]; then "$G/bin/garage-song" -r "$T" </dev/null >/dev/null 2>&1 & fi
+    if [ -n "$height" ]; then "$G/bin/garage-height" -o "$T/height" </dev/null >/dev/null 2>&1 & fi
     exec "$G/bin/garaged" -r "$T" -D "$G/data" -c "$G/garage.conf"
 }
 stop_reader() {                                 # it saves the open drive before it ends

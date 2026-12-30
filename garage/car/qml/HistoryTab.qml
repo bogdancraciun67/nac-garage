@@ -13,6 +13,7 @@ Item {
     readonly property bool hybrid: has.both
     readonly property var today: new Date()
     property bool byYear: false
+    property bool reviewed: false                 // the month in review is open
     property int year: today.getFullYear()
     property int month: today.getMonth()
     property string shown: ""                    // whose they are
@@ -93,6 +94,7 @@ Item {
     }
 
     Row {                                         // December | 2026
+        id: names
         x: 40 * u; y: 6 * u
         spacing: 24 * u
         Repeater {
@@ -105,6 +107,13 @@ Item {
                 MouseArea { anchors { fill: parent; topMargin: -6 * tab.u; bottomMargin: -24 * tab.u } onClicked: tab.show(index === 1) }       // bigger than it looks, for a finger
             }
         }
+    }
+    Item {                                        // the month in review, over this page (Review.qml)
+        visible: !tab.byYear && tab.has.known
+        x: names.x + names.width + 24 * u; y: 6 * u; width: more.width + 40 * u; height: 56 * u
+        Rectangle { anchors.fill: parent; color: Style.ambiance.global_button_background_color_down; visible: look.pressed }
+        Text1 { id: more; anchors.centerIn: parent; size: 36 * u; color: Style.ambiance.color_1; text: "In review \u203a" }
+        MouseArea { id: look; objectName: "in review"; anchors { fill: parent; topMargin: -6 * tab.u; bottomMargin: -24 * tab.u } onClicked: tab.reviewed = true }
     }
     Row {                                         // back and forward in time
         anchors { right: parent.right; rightMargin: 24 * u } y: 6 * u
@@ -189,4 +198,11 @@ Item {
             }
         }
     }
+    Loader {
+        id: review
+        anchors.fill: parent
+        active: tab.reviewed
+        sourceComponent: Review { has: tab.has; prices: tab.prices; year: tab.year; month: tab.month; oldest: Object.keys(tab.all).sort()[0] || ""; reader: tab.reader }
+    }
+    Connections { target: review.item; ignoreUnknownSignals: true; onClosed: tab.reviewed = false }
 }

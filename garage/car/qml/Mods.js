@@ -15,8 +15,9 @@ var INFO = {
     "07": {name: "Less in the background", laptop: true, text: "Five programs that only take measurements for the maker do not start. It is switched with the laptop only."},
     "08": {name: "Rear camera", text: "The camera picture over the whole width of the screen, larger and sharper. Only for cars with one camera at the back, so not for the 508."},
     "09": {name: "Themes", text: "Two more colour themes, Sapphire and Cashmere. The car only offers them when its coding allows all eight."},
-    "10": {name: "Music in the cluster", text: "Title and artist of the phone's music in the instrument cluster, with CarPlay also the cover. With Android Auto the source is then called \u201cUSB\u201d; an iPhone has to be on the cable. Each of its four settings changes one byte in the NAC's own program files; that byte is put back when it is switched off."},
-    "28": {name: "Front and rear camera", again: true, text: "The camera picture over the whole width of the screen, sharper and with more contrast. Pressing the Car key twice opens the front camera. Only for cars with a camera in front and one behind, so not for the e-2008. If it makes trouble it switches itself off, and the car's own picture is back."}
+    "10": {name: "Navi key and music", text: "The Navi key opens Android Auto or CarPlay as you left it, or the phone's map. Held for 2 seconds it opens the car's own navigation, as without a phone. And the phone's music in the instrument cluster: title and artist, with CarPlay also the cover. With Android Auto the source is then called \u201cUSB\u201d. Each setting changes a few bytes in the NAC's own program files; they are put back when it is switched off."},
+    "28": {name: "Front and rear camera", again: true, text: "The camera picture over the whole width of the screen, sharper and with more contrast. Pressing the Car key twice opens the front camera. Only for cars with a camera in front and one behind, so not for the e-2008. If it makes trouble it switches itself off, and the car's own picture is back."},
+    "29": {name: "Battery over the phone", text: "Battery, range and outside temperature in the upper right corner, over Android Auto and CarPlay. Swipe down from the upper edge at the right to call it, and once more to take it away; it stays as you left it. Needs \u201cPhone on the whole screen\u201d."}
 }
 var NOT_FOR = {"08": "508", "28": "e2008"}       // 08 draws the picture of one rear camera (VisioPark 1), 28 those of a front and a rear one (VisioPark 2)
 var WHEN = "A change counts after the next restart of the NAC."
@@ -37,6 +38,11 @@ function note(mod, car, all) {
     if (mod.tripped) return mod.why ? "Switched itself off: " + mod.why : "It stepped aside by itself: something did not work"
     if (mod.by === "recovery") return "Switched off by the recovery, because the NAC did not start properly"
     if (mod.live !== "none" && mod.mark !== mod.live) return (mod.mark === "on" ? "On" : "Off") + " after the next restart of the NAC"
+    if (mod.id === "29" && all) {                 // it is drawn where 03 has made the band invisible
+        var three = all.filter(function(m) { return m.id === "03" })[0]
+        if (!three || three.live !== "on") return "Needs \u201c" + INFO["03"].name + "\u201d"
+        if (three.set && String(three.set.SIDEBARS) === "0") return "Needs \u201cHide the panels at the sides\u201d (Adjust)"
+    }
     if (!INFO[mod.id]) return "Newer than this Garage. Changed with the laptop"
     return ""
 }
@@ -111,7 +117,8 @@ var ADJUST = {
     "08": [{key: "zoom", name: "Zoom", from: 100, to: 150, step: 5, unit: "%"},
            {key: "zoomy", name: "Zoom around this height", from: 0, to: 100, step: 5, unit: "%", start: 50},
            {key: "rcas", name: "Sharper", from: 0, to: 100, step: 5, unit: "%"}],
-    "10": [{key: "AA_TRACK_TEXT", name: "Android Auto: title and artist", names: ["Off", "On"], values: [0, 1], fresh: true},
+    "10": [{key: "NAVI_KEY", name: "The Navi key opens, with a phone", names: ["Car", "Map", "Phone"], values: [0, 1, 2], fresh: true},
+           {key: "AA_TRACK_TEXT", name: "Android Auto: title and artist", names: ["Off", "On"], values: [0, 1], fresh: true},
            {key: "CARPLAY_TEXT", name: "CarPlay: title and artist", names: ["Off", "On"], values: [0, 1], fresh: true},
            {key: "CARPLAY_COVER", name: "CarPlay: cover, with the title", names: ["Off", "On"], values: [0, 1], fresh: true},
            {key: "COVER_FRESH", name: "CarPlay: a new cover with each track", names: ["Off", "On"], values: [0, 1], fresh: true}],
@@ -121,7 +128,8 @@ var ADJUST = {
            {key: "vibrance", name: "Colours", from: 0, to: 100, step: 5, unit: "%"},
            {key: "black", name: "Darker black (less at night)", from: 0, to: 30, step: 2},
            {key: "denoise", name: "Less noise in the dark", from: 0, to: 100, step: 5, unit: "%"},
-           {key: "double_click_camera", name: "Car key twice: front camera", names: ["Off", "On"], values: [0, 1]}]
+           {key: "double_click_camera", name: "Car key twice: front camera", names: ["Off", "On"], values: [0, 1]}],
+    "29": [{key: "SWIPE", name: "The corner with battery and range", names: ["Always", "By swipe"], values: [0, 1]}]
 }
 function numbers(text) { return /^\d+(,\d+)+$/.test(text || "") ? text.split(",").map(Number) : null }
 function cuts(set) { return !!set && !set.SRC_FULL && (set.CROP_FULL !== undefined || set.SIZE_FULL !== undefined) }      // mod 06 v18 and later
@@ -150,7 +158,7 @@ function standard(id, set) {
     if (id === "08") return {zoom: 100, rcas: 0}      // the height it zooms around has no known standard
     if (id === "28") return {fullscreen: 2, rcas: 70, contrast: 90, vibrance: 85, black: 12, denoise: 0, double_click_camera: 1}
     var s = {}
-    offered(id, set).forEach(function(p) { s[p.key] = 1 })
+    offered(id, set).forEach(function(p) { s[p.key] = p.key === "NAVI_KEY" ? 2 : 1 })
     return s
 }
 function shape(set) {

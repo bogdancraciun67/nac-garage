@@ -52,6 +52,6 @@ Item {
     }
     Timer { interval: 1000; repeat: true; running: bands.wide; onTriggered: bands.look() }
     Timer { id: again; interval: 1500; onTriggered: bands.settle(true) }
-    // closed while it was on the screen: then nothing of the phone is there, and the bands belong back
-    Component.onDestruction: if (held && reader) { reader.write(file, "0\n"); reader.write("/tmp/garage/bands", "") }
+    // closed while it was on the screen: then the bands belong back, or stay away if mod 03 wants that by now (a camera over the whole screen in reverse)
+    Component.onDestruction: if (held && reader) { reader.bandsBack(file); reader.write("/tmp/garage/bands", "") }
 }

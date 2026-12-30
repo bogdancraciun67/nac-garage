@@ -32,6 +32,8 @@ Item {
     readonly property bool byEngine: known && d.byengine >= 0.05
     readonly property string cost: F.costText(F.cost(known ? [{start: past ? past.start : Date.now() / 1000, zone: past ? past.zone : undefined, used: d.used, back: d.back, byengine: d.byengine, litres: d.litres, soc0: d.soc0, starts: d.starts}] : [], prices))
     readonly property string none: live.record === 0 ? "Drives are not recorded (Settings)" : "No drive yet"
+    readonly property var hill: known ? F.hill(d, has.mass) : undefined                                 // metres up and down, if the height is known
+    readonly property string flat: F.flatText(hill, d)
     readonly property var shares: F.splitDrive(d, live.climate)     // only an electric car has these values
     readonly property string climate: shares.heat !== undefined ? F.about(shares.heat, shares.heat < 1 ? 2 : 1, "kWh") + (F.part(shares, "heat") === undefined ? "" : " \u00b7 " + F.unit(F.part(shares, "heat"), 0, "%")) :
                                       d.gauge !== undefined && (d.ready || d.secs) > 0 ? "average " + F.unit(d.gauge * 3600 / (d.ready || d.secs), 0, "%") : F.NONE
@@ -135,7 +137,7 @@ Item {
         readonly property bool parted: tab.known && parts[0] !== undefined
         readonly property var colours: [Style.ambiance.color_power, Style.ambiance.color_orange, Style.ambiance.color_info]
         Big { y: 12 * u; size: 118 * u; small: 34 * u; name: "Consumption"; mark: Style.ambiance.color_power; value: tab.consumption; unit: "kWh/100 km" }
-        Text1 { y: 180 * u; size: 27 * u; color: Style.ambiance.color_info; text: !tab.known ? tab.none : tab.waits ? "The car gives kWh every " + tab.every + " minutes" : tab.d.avg !== undefined ? "the same as on the car\u2019s energy page" : "" }
+        Text1 { y: 180 * u; size: 27 * u; color: Style.ambiance.color_info; text: !tab.known ? tab.none : tab.waits ? "The car gives kWh every " + tab.every + " minutes" : tab.flat ? tab.flat : tab.d.avg !== undefined ? "the same as on the car\u2019s energy page" : "" }
         Rectangle { y: 222 * u; width: parent.width; height: Math.max(1, ScreenInfo.dpiPx(1)); color: Style.ambiance.color_3 }
         Text1 { id: used; y: 242 * u; size: 38 * u; text: "Energy used" }
         Big { anchors { right: parent.right; bottom: used.bottom; bottomMargin: -8 * u } width: implicitWidth; size: 62 * u; small: 34 * u; value: tab.counted ? F.least(tab.d, 0) + F.fixed(tab.net, 1) : F.NONE; unit: "kWh" }
@@ -168,13 +170,13 @@ Item {
     Text1 {
         x: 40 * u; y: 503 * u; size: 23 * u; color: Style.ambiance.color_info
         visible: tab.byBars || (tab.hybrid && tab.known && tab.d.avg !== undefined)
-        text: !tab.byBars ? "kWh/100 km: the same as on the car\u2019s energy page" : "kWh: the car\u2019s own count, for " + F.fixed(tab.d.barkm, 1) + " of " + F.unit(tab.d.km, 1, "km")
+        text: !tab.byBars ? "kWh/100 km: " + (tab.flat ? tab.flat : "the same as on the car\u2019s energy page") : "kWh: the car\u2019s own count, for " + F.fixed(tab.d.barkm, 1) + " of " + F.unit(tab.d.km, 1, "km")
     }
     Rectangle { x: Math.round(parent.width / 2) - 10 * u; width: Math.max(1, ScreenInfo.dpiPx(1)); height: parent.height; color: Style.ambiance.color_3 }
     Rows {
         x: parent.width * 0.5 + 20 * u; width: parent.width - x - 40 * u; height: parent.height
         size: 38 * u
-        places: tab.cost ? 6 : 5
+        places: 5 + (tab.cost ? 1 : 0) + (tab.hill ? 1 : 0)
         rows: !tab.known ? [] : (tab.hybrid ? [
             ["Drive", F.unit(tab.d.km, 1, "km") + " \u00b7 " + F.time(tab.d.secs)],
             ["Electric", F.unit(F.electric(tab.d), 0, "%") + " \u00b7 " + F.unit(tab.d.ekm, 1, "km")],
@@ -192,6 +194,6 @@ Item {
             ["Average speed", tab.d.moving > 60 ? F.unit(tab.d.km * 3600 / tab.d.moving, 0, "km/h") : F.NONE],
             ["Engine", (tab.d.starts || 0) + (tab.d.starts === 1 ? " start" : " starts") + " \u00b7 " + (tab.d.cold || 0) + " cold"],
             ["Engine on", F.time(tab.d.enginesecs)]
-        ]).filter(function(line) { return line }).concat(tab.cost ? [["Cost, about", tab.cost]] : [])
+        ]).filter(function(line) { return line }).concat(tab.hill ? [["Hills", F.hillText(tab.hill)]] : []).concat(tab.cost ? [["Cost, about", tab.cost]] : [])
     }
 }

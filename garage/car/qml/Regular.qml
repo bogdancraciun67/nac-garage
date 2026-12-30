@@ -30,13 +30,14 @@ Item {
             model: tab.ways.length
             Item {
                 readonly property var w: tab.ways[index] || ({km: 0, minute: 0, n: 0})
+                readonly property string hills: w.list ? T.hillsOf(w) : ""
                 readonly property bool on: tab.way === tab.ways[index]
                 width: parent.width; height: 103 * u
                 Rectangle { anchors { fill: parent; leftMargin: -16 * u; rightMargin: -16 * u } color: Style.ambiance.global_button_background_color_down; visible: press.pressed }
                 Rectangle { x: -16 * u; width: Math.max(2, 5 * u); height: parent.height - 14 * u; y: 7 * u; color: Style.ambiance.color_1; visible: parent.on }
                 Text1 { y: 12 * u; size: 38 * u; color: parent.on ? Style.ambiance.color_white : Style.ambiance.color_1; text: "About " + T.clockText(parent.w.minute) }
                 Text1 { anchors.right: parent.right; y: 12 * u; size: 38 * u; text: F.unit(parent.w.km, 1, "km") }
-                Text1 { y: 60 * u; size: 25 * u; color: tab.soft; text: parent.w.n + " times" }
+                Text1 { y: 60 * u; size: 25 * u; color: tab.soft; text: parent.w.n + " times" + (parent.hills ? " \u00b7 " + parent.hills : "") }
                 Text1 { anchors.right: parent.right; y: 60 * u; size: 25 * u; color: tab.soft; text: "last " + F.when(parent.w.list[0], tab.past.now).replace(/^[TY]/, function(x) { return x.toLowerCase() }) }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(1, ScreenInfo.dpiPx(1)); color: Style.ambiance.color_3 }
                 MouseArea { id: press; objectName: "way " + index; anchors.fill: parent; onClicked: tab.chosen = index }

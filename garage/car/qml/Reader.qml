@@ -15,6 +15,7 @@ Item {
     property real changed: 0                      // when the values last had a new time
     property real stamp: -1                       // that time
     property real since: Date.now()               // when this page was shown
+    property int news: 0                          // how many new times came since then. The first may still be from before (the recorder writes nothing while no page is open), the second is from now
     property bool recorder: true                  // the recorder answers: it writes at least once a second while a page is open, also when the car sleeps
     readonly property bool full: live.data === 0  // the recorder can't save
     readonly property string silent: !looked ? "" : recorder ? "Waiting for the car" : "No values"
@@ -69,7 +70,7 @@ Item {
 
     function fresh(x) {                           // a file with live values came (or not)
         var now = Date.now()
-        if (x && x.t !== reader.stamp) { reader.stamp = x.t; reader.changed = now }
+        if (x && x.t !== reader.stamp) { reader.stamp = x.t; reader.changed = now; reader.news++ }
         reader.on = !!x && x.on === 1 && now - reader.changed < 5000
         reader.recorder = now - Math.max(reader.changed, reader.since) < 10000
         reader.looked = true
@@ -80,10 +81,17 @@ Item {
         if (want === "c" || want === "b") json("/tmp/garage/car.json", function(x) { if (x) reader.car = x.v })
         if (want === "d" && (turn++ % Math.max(1, Math.round(5000 / every)) === 0 || drive.secs === undefined)) json("/tmp/garage/drive.json", function(x) { if (x) reader.drive = x })
     }
+    function bandsBack(file) {                    // the climate bands as mod 03 wants them, for a page that is closed at this moment (Bands.qml): only what runs here gets its answer
+        write(file, "0\n")
+        read(file + ".log", function(log) {
+            var all = log.match(/ state [012] \(/g), last = all ? all[all.length - 1].charAt(7) : "0"
+            if (last !== "0") write(file, last + "\n")
+        })
+    }
     function here() { write("/tmp/garage/watch", want + " " + Date.now()) }
     function away() { write("/tmp/garage/watch", "x " + Date.now()) }       // the reader stops writing within a second
     onWantChanged: { turn = 0; if (running) here() }
-    onRunningChanged: if (running) since = Date.now(); else away()
+    onRunningChanged: if (running) { since = Date.now(); news = 0 } else away()
     function pulse() {
         read("/tmp/garage/alive", function(text) {
             var now = Date.now()

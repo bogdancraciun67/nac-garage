@@ -122,7 +122,13 @@ for f in sorted((HERE.parent/'versions').iterdir()):
         ok(f'kept version {f.name}, pages of the {car} {how}', len(maker.pages_of(car, **how)), count if f.name != '1.0' else len(maker.pages_of(car)))
 now_ = garage.version_folder()[1]
 ok('pages of each car', [len(now_.pages_of(c, **h)) for c, h in (('508', {}), ('e2008', {}), ('3008', {}), ('3008', {'massage': True}))], [2, 1, 1, 2])
-ok('a small picture for each picture', {f.name for f in (HERE.parent/'car/icons-800x480').iterdir()}, {f.name for f in (HERE.parent/'car/icons').iterdir()})
+small, every = ({f.name for f in (HERE.parent/'car'/d).iterdir()} for d in ('icons-800x480', 'icons'))
+ok('a small picture for each picture that is drawn as it is', small, {n for n in every if not n.startswith('play_')})
+# the games draw in a room 720 points high, which is made smaller as a whole: a small picture would come out too small there
+ok("and none for those of the games", ([n for n in small if n.startswith('play_')], len([n for n in every if n.startswith('play_')]) > 10), ([], True))
+ok('a game that is being taken away draws nothing more', [f.name for f in sorted((HERE.parent/'car/qml').glob('Game*.qml')) if re.search(r'onPlayChanged:(?! if \(play\))', f.read_text(encoding='utf-8'))], [])
+ok('each of them belongs to the games', sorted({f.name for f in (HERE.parent/'car/qml').iterdir() if 'icons/play_' in f.read_text(encoding='utf-8')}-{'Break.qml'}-{f.name for f in (HERE.parent/'car/qml').glob('Game*.qml')}), [])
+ok('and that room is made smaller', 'scale: k' in (HERE.parent/'car/qml/Play.qml').read_text(encoding='utf-8') and 'play.height / 720' in (HERE.parent/'car/qml/Play.qml').read_text(encoding='utf-8'), True)
 ok('the present version is none of them', (HERE.parent/'versions'/(HERE.parent/'VERSION').read_text().strip()).exists(), False)
 
 # ---- what a design may not be (tools/designs.py)

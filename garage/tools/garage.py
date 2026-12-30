@@ -74,6 +74,8 @@ def ssh(car, command, data=b''):
         line += ['-i', str(WS/car/'.ssh_nac')]
     for o in ('ConnectTimeout=15', 'ServerAliveInterval=15', 'ServerAliveCountMax=8', 'StrictHostKeyChecking=accept-new', 'HostKeyAlias='+('192.168.4.2' if car == '508' else 'nac-'+car)):
         line += ['-o', o]
+    if os.environ.get('GARAGE_WINDOW') and not fake:             # nobody can type into the window's connection: say no at once instead of waiting for a password
+        line += ['-o', 'BatchMode=yes']
     done = subprocess.run(line+[f'root@{NAC}', f'echo {HERE_I_AM}; '+command], input=data, stdout=subprocess.PIPE)
     there, out = done.stdout[:len(HERE_I_AM)+1] == HERE_I_AM.encode()+b'\n', done.stdout[len(HERE_I_AM)+1:]
     if done.returncode == 255 and there:
@@ -160,7 +162,7 @@ def settings_file(car, kind=None):
     """CAR/garage.conf; made from the template the first time, and lines that a newer version needs are added. kind: what drives a car that Garage does not know by its name"""
     f, template = WS/car/'garage.conf', (APP/'car/garage.conf').read_text(encoding='utf-8').replace('\ncar=508\n', f'\ncar={car}\n'+(f'powertrain={kind}\n' if kind else ''))
     if not f.exists():
-        f.write_text(template, encoding='utf-8', newline='\n')
+        f.write_bytes(template.encode())
     have, said, more = {x.split('=')[0] for x in f.read_text(encoding='utf-8').splitlines() if x[:1] != '#'}, [], []
     for x in template.splitlines():
         said = said+[x] if x[:1] == '#' else said
@@ -168,9 +170,9 @@ def settings_file(car, kind=None):
             more += [*said, x] if x.split('=')[0] not in have else []
             said = []
     if any(x != x.rstrip() for x in f.read_text(encoding='utf-8').splitlines()):              # a blank behind on or off: not every reader of this file on the NAC overlooks it
-        f.write_text('\n'.join(x.rstrip() for x in f.read_text(encoding='utf-8').splitlines())+'\n', encoding='utf-8', newline='\n')
+        f.write_bytes(('\n'.join(x.rstrip() for x in f.read_text(encoding='utf-8').splitlines())+'\n').encode())
     if more:
-        f.write_text(f.read_text(encoding='utf-8').rstrip('\n')+'\n'+'\n'.join(more)+'\n', encoding='utf-8', newline='\n')
+        f.write_bytes((f.read_text(encoding='utf-8').rstrip('\n')+'\n'+'\n'.join(more)+'\n').encode())
     # pages and reader take from these two lines what drives the car (car/qml/Car.js): never send those of another car
     said = dict(x.strip().split('=', 1) for x in f.read_text(encoding='utf-8').splitlines() if '=' in x and x[:1] != '#')
     if car not in DRIVE:
@@ -637,7 +639,7 @@ def new(car, kind='', screen=''):
     folder.mkdir(parents=True, exist_ok=True)
     settings_file(car, kind)
     if screen == '7':
-        f.write_text(f.read_text(encoding='utf-8').replace('\nscreen=10\n', '\nscreen=7\n'), encoding='utf-8', newline='\n')
+        f.write_bytes(f.read_text(encoding='utf-8').replace('\nscreen=10\n', '\nscreen=7\n').encode())
     print(f'{car}: {kind}. Its settings: {f}')
     if kind in SISTER:
         like, words = SISTER[kind]

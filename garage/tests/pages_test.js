@@ -221,13 +221,18 @@ process.env.TZ = "Europe/Bucharest"
 
 // ---- the mods
 const mod = (id, mark, live, more) => Object.assign({id, mark, live: live || mark, tripped: 0, version: ""}, more)
-const all = ["01 on", "02 none", "03 on", "04 none", "05 on", "06 on", "07 none", "08 none", "09 on", "10 none", "28 none"].map(x => mod(...x.split(" ")))
-ok("eleven mods have a name", Object.keys(M.INFO).length, 11)
+const all = ["01 on", "02 none", "03 on", "04 none", "05 on", "06 on", "07 none", "08 none", "09 on", "10 none", "28 none", "29 none"].map(x => mod(...x.split(" ")))
+ok("twelve mods have a name", Object.keys(M.INFO).length, 12)
 ok("counts", [M.installed(all), M.running(all)], [5, 5])
 ok("nothing to say about a mod that runs", M.note(all[0], "508", all), "")
 ok("not installed", M.note(all[1], "508", all), "Not installed. Needs the laptop")
 ok("the 508 has no camera mod", M.note(all[7], "508", all), "Not for this car"); ok("the e-2008 could", M.note(all[7], "e2008", all), "Not installed. Needs the laptop")
 ok("28 is the other way round: for the 508, not for the e-2008", [M.note(all[10], "508", all), M.note(all[10], "e2008", all), M.note(all[10], undefined, all)], ["Not installed. Needs the laptop", "Not for this car", "Not installed. Needs the laptop"])
+const with29 = (three, live) => [mod("03", three, live), mod("29", "on", "on")]
+ok("29 without 03, or with the bands left where they are", [M.note(mod("29", "on", "on"), "508", [mod("29", "on", "on")]), M.note(mod("29", "on", "on"), "508", with29("none", "none")), M.note(mod("29", "on", "on"), "508", [Object.assign(mod("03", "on", "on"), {set: {SIDEBARS: "0"}}), mod("29", "on", "on")]), M.note(mod("29", "on", "on"), "508", [Object.assign(mod("03", "on", "on"), {set: {SIDEBARS: "1"}}), mod("29", "on", "on")])],
+   ["Needs \u201cPhone on the whole screen\u201d", "Needs \u201cPhone on the whole screen\u201d", "Needs \u201cHide the panels at the sides\u201d (Adjust)", ""])
+ok("29 needs 03, and says so when it is off", [M.note(mod("29", "on", "on"), "e2008", with29("on")), M.note(mod("29", "on", "on"), "508", with29("off")), M.note(mod("29", "off", "on"), "508", with29("on"))], ["", "Needs \u201cPhone on the whole screen\u201d", "Off after the next restart of the NAC"])
+ok("29: swipe or always", [M.values("29", {SWIPE: "1"}), M.standard("29", {SWIPE: "1"}), M.changes("29", {SWIPE: 0}, {SWIPE: 1}, {SWIPE: "1"})], [{SWIPE: 1}, {SWIPE: 1}, "SWIPE=0"])
 ok("not together", M.note(all[3], "508", all), "Not together with \u201cPhone map in the cluster\u201d")
 ok("switched off, still running", M.note(mod("05", "off", "on"), "508", all), "Off after the next restart of the NAC")
 ok("switched on, not running yet", M.note(mod("05", "on", "off"), "508", all), "On after the next restart of the NAC")
@@ -235,7 +240,7 @@ ok("its own guard switched it off", M.note(mod("06", "on", "on", {tripped: 1}), 
 const off28 = mod("28", "on", "off", {tripped: 1, why: "2 crashes in one run"})
 ok("28 says why, and how it gets a new try", [M.note(off28, "508", all), M.warning(off28)], ["Switched itself off: 2 crashes in one run", "It switched itself off: 2 crashes in one run. Switched off and on again it gets a new try."])
 ok("the others as before", [M.warning(mod("09", "on", "on", {tripped: 1})), M.warning(mod("09", "on"))], ["It stepped aside by itself: something did not work. More about it on the laptop.", ""])
-ok("only with the laptop", ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "28"].filter(M.switchable), ["01", "03", "05", "06", "08", "09", "10", "28"])
+ok("only with the laptop", ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "28", "29"].filter(M.switchable), ["01", "03", "05", "06", "08", "09", "10", "28", "29"])
 ok("the question", M.asked("mod 05 on\nconfig 06\n\n"), ["\u201cSmoother screen and touch\u201d is off.", "\u201cPhone map in the cluster\u201d has new settings."])
 ok("the question: rubbish", M.asked("mod 99 on\nhello\n"), [])
 
@@ -314,6 +319,9 @@ ok("06: the turns of CarPlay off", M.changes("06", Object.assign({}, M.values("0
 ok("05: the old version has three, the new one four", [M.offered("05", {FULL_FRAME_RATE: "1"}).length, M.offered("05", {FULL_FRAME_RATE: "1", CARPLAY_MAP_DRAG: "0"}).length], [3, 4])
 ok("05: standard of the old version does not ask for what it has not", Object.keys(M.standard("05", {FULL_FRAME_RATE: "1"})), ["FULL_FRAME_RATE", "FAST_TOUCH", "AA_60FPS"])
 ok("10: four switches", [M.changes("10", M.standard("10", set10), M.values("10", set10), set10), M.others({id: "10", set: set10})], ["COVER_FRESH=1", []])
+const navi10 = Object.assign({NAVI_KEY: "2"}, set10)
+ok("10 of release 2.1: the Navi key comes first, as the author ships it: the phone as it was left", [M.offered("10", navi10).map(p => p.key)[0], M.offered("10", navi10).length, M.standard("10", navi10).NAVI_KEY, M.standard("10", set10).NAVI_KEY], ["NAVI_KEY", 5, 2, undefined])
+ok("10: the phone's map instead", M.changes("10", Object.assign({}, M.values("10", navi10), {NAVI_KEY: 1}), M.values("10", navi10), navi10), "NAVI_KEY=1")
 ok("06: the other settings, to be read", M.others({id: "06", set: new06, rest: {CARPLAY_TURNS_DELAY_MS: "8000"}}), [["CLUSTER_PICTURE", "1"], ["FULL_HEIGHT", "354"], ["CARPLAY_TURNS_DELAY_MS", "8000"]])
 const eleven = mod("11", "on", "on", {name: "11-lane-colours", rest: {LANES: "3"}})
 ok("an unknown mod: name, note, no switch", [M.name("11", eleven), M.note(eleven, "508", all), M.switchable("11")], ["Mod 11 lane colours", "Newer than this Garage. Changed with the laptop", false])
@@ -508,7 +516,7 @@ ok("the list: the tab is closed while the first month is being read", months(0),
 
 for (const name of fs.readdirSync(qml).filter(x => /\.qml$/.test(x) && x !== "Home.qml" && x !== "Reader.qml"))
     for (const m of fs.readFileSync(path.join(qml, name), "utf8").matchAll(/reader\.(?:read|json)\([^\n]*?function\(\w+\) \{([^\n]*)\n([^\n]*)/g))
-        ok(`${name}: an answer that comes too late (${m[0].slice(0, 60)})`, /if \((?:x && |!)?(tab|page|stage|bands|past|course)\b/.test(m[1] + m[2]) && fs.readFileSync(path.join(qml, name), "utf8").includes("id: " + RegExp.$1 + "\n"), true)
+        ok(`${name}: an answer that comes too late (${m[0].slice(0, 60)})`, /if \((?:x && |!)?(tab|page|stage|bands|past|course|play)\b/.test(m[1] + m[2]) && fs.readFileSync(path.join(qml, name), "utf8").includes("id: " + RegExp.$1 + "\n"), true)
 
 // ---- what the 508 says about its drive mode and its tyres (four recordings, 24 and 26 December 2026): signal 481 always says Hybrid, and nothing ever comes about the tyres
 {
@@ -600,7 +608,7 @@ ok("landscape: an older drive from its first to its last minute", Land.whole({co
     ok("landscape: kept drives, in % and in Wh", [Land.whole(kept[1], 3), Land.whole(kept[0], 3).map(Math.round)], [[10, 20, 30], [6, 12, 18]])
 }
 // Qt has these names itself: a property of that name keeps the whole page from being loaded, also on the car
-const own_ = /\bproperty\s+\w+\s+(top|bottom|left|right|baseline|horizontalCenter|verticalCenter|data|parent|children|resources|states|transitions|state|layer|smooth|clip)\b/g
+const own_ = /\bproperty\s+\w+\s+(top|bottom|left|right|baseline|horizontalCenter|verticalCenter|data|parent|children|resources|states|transitions|state|layer|smooth|clip|x|y|z|width|height|scale|rotation|opacity|visible|enabled|focus|activeFocus|antialiasing|transform|transformOrigin|childrenRect|implicitWidth|implicitHeight)\b/          // without "g": test() would go on from where the last file ended, and miss some
 const everyPage = fs.readdirSync(qml).map(f => path.join(qml, f)).concat(fs.readdirSync(path.join(qml, "../designs")).flatMap(d => fs.readdirSync(path.join(qml, "../designs", d)).map(f => path.join(qml, "../designs", d, f)))).filter(f => f.endsWith(".qml"))
 ok("no property with a name of Qt itself", everyPage.filter(f => own_.test(fs.readFileSync(f, "utf8"))).map(f => path.basename(f)), [])
 

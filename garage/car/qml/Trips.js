@@ -121,6 +121,10 @@ function usualOf(way, fuel) {
     return {last: {per: per(last), secs: last.secs, temp: last.temp}, usual: {per: pick(per), secs: pick(function(d) { return d.secs }), temp: pick(function(d) { return d.temp }), n: some.length, near: some === near},
             points: points, least: fuel ? 1 : 3, white: per(last) === undefined ? -1 : points.length - 1}                                      // white: the dot of the last time, if it has one
 }
+function hillsOf(way) {                           // "120 m up, 90 m down": the way is the same each time, so the middle one of its drives
+    var some = way.list.map(function(d) { return F.hill(d, 0) }).filter(function(h) { return h })
+    return !some.length ? "" : F.fixed(middle(some.map(function(h) { return h.up }))) + " m up, " + F.fixed(middle(some.map(function(h) { return h.down }))) + " m down"
+}
 function compared(t) {                            // in words
     var a = t.usual.per, b = t.last.per, p = a >= (t.least || 3) && b !== undefined ? Math.round(100 * (b / a - 1)) : undefined, m = Math.round((t.last.secs - t.usual.secs) / 60)
     // below 3 kWh/100 km, on a way downhill, a percentage says nothing
@@ -129,6 +133,43 @@ function compared(t) {                            // in words
     return words.join(", ") + (words.length && p !== undefined && t.usual.near ? ", against " + t.usual.n + " drives as cold as that".replace("cold", t.last.temp >= 18 ? "warm" : "cold") : "")
 }
 function clockText(minute) { var m = Math.round(minute / 5) * 5 % 1440; return Math.floor(m / 60) + ":" + F.two(m % 60) }
+
+// ---- a month in review ----
+// drives: of that month; before: of the month before it; both as F.drives() gives them. A month that is not over yet is laid beside the same days of the one before.
+// {days: [{km, petrol}] for each day of the month, first: weekday of the 1st (0 = Monday), on: days driven, open: the last day that counts, one, other: numbers of a month, longest, best}
+var FEW = 5                                       // with fewer drives there is no best one, and nothing to compare
+function monthOf(drives, both) {                  // the numbers of one month. per: as on the page "History"; a hybrid's only from its drives without petrol, as everywhere
+    var s = F.unknown(F.sum(drives)), warm = 0, far = 0
+    drives.forEach(function(d) { if (d.temp !== undefined) { warm += d.temp * d.km; far += d.km } })
+    var some = both ? F.sum(drives.filter(function(d) { return !ran(d) })) : s, per = some.used ? F.per100(some) : undefined
+    return {sum: s, drives: drives.length, km: s.km, per: per > 0 ? per : undefined, temp: far > 0 ? warm / far : undefined}
+}
+function review(drives, before, year, month, now, has) {
+    var count = new Date(year, month + 1, 0).getDate(), present = year === now.getFullYear() && month === now.getMonth(), open = present && now.getDate() < count ? now.getDate() : 0
+    var day = function(d) { return Math.max(1, Math.min(31, F.clock(d).getUTCDate())) }, days = [], out = {on: 0, open: open, first: (new Date(year, month, 1).getDay() + 6) % 7}
+    for (var i = 0; i < count; i++) days.push({km: 0, petrol: false})
+    drives.forEach(function(d) { var x = days[Math.min(day(d), count) - 1]; if (!x.km) out.on++; x.km += d.km; if (has.both && ran(d)) x.petrol = true })
+    out.days = days
+    out.one = monthOf(drives, has.both)
+    if (drives.length < FEW) return out
+    var other = open ? before.filter(function(d) { return day(d) <= open }) : before, per = function(d) { return has.fuelOnly ? F.litres100(d) : perOf(d) }
+    if (other.length >= FEW) out.other = monthOf(other, has.both)
+    drives.forEach(function(d) {
+        if (!out.longest || d.km > out.longest.km) out.longest = d
+        if (d.km >= 5 && per(d) > 0 && (!out.best || per(d) < per(out.best))) out.best = d
+    })
+    return out
+}
+function reviewRows(r, has, prices, both) {        // [name, this month, the one before]; both: [cost, cost before] in words
+    var f = function(name, get, digits, unit) { return [name].concat([r.one].concat(r.other ? [r.other] : []).map(function(m) { return F.unit(get(m), digits, unit).trim() })) }
+    var rows = [f("Distance", function(m) { return m.km }, 0, "km")]
+    if (has.both) rows.push(f("Electric", function(m) { return F.electric(m.sum) }, 0, "%")); else rows.push(f("Drives", function(m) { return m.drives }, 0, ""))
+    rows.push(has.fuelOnly ? f("l/100 km", function(m) { return F.litres100(m.sum) }, 1, "") : f("kWh/100 km", function(m) { return m.per }, 1, ""))
+    rows.push(has.engine ? f(has.fuel, function(m) { return m.sum.litres }, 1, "l") : ["Won back"].concat([r.one].concat(r.other ? [r.other] : []).map(function(m) { return F.least(m.sum, 1) + F.unit(m.sum.back, 0, "kWh") })))
+    rows.push(f("Outside", function(m) { return m.temp }, 0, "\u00b0C"))
+    if (both[0]) rows.push(["Cost, about"].concat(r.other ? both : both.slice(0, 1)))
+    return rows
+}
 
 // ---- the battery over the months ----
 // For each month in which ENOUGH % were driven: {key: "2026-12", kwh: what a full battery gave, off: how unsure that is, temp: mean, pct}, the oldest first. A drive only knows whole %, at its

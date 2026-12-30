@@ -2,9 +2,8 @@
 // values from here and can do nothing else; what the screen does is decided on this page:
 //   tap          the back arrow and the climate bands, for eight seconds
 //   reverse      black beside the camera's picture, as the car has it
-//   another screen of the car, Android Auto, the camera          the bands are given back at once (Bands.qml), and the page its own width
+//   another screen of the car, Android Auto, the camera          the bands are given back at once (Wide.qml, Bands.qml), and the page its own width
 import QtQuick 2.0
-import QtQuick.Window 2.2
 import UiKit 1.0
 import "Format.js" as F
 import "Car.js" as Car
@@ -41,46 +40,20 @@ Item {
     // --------------------------------
 
     readonly property bool shown: !!garage && garage.shown && !!reader && reader.guarded
-    readonly property bool beside: ScreenInfo.displayCategory === ScreenInfo.WHD                    // only the wide screen has bands beside the pages
     readonly property bool reverse: F.value(car, 439) === 1
     property bool menu: false
     property string heard: ""                     // the words of the last look for a song
 
-    // ---- the whole width. In the car every page is a window of its own, exactly as big as the page's outermost item (UiKit's Screen: 1,280 wide, between the bands), and what reaches
-    // beyond it is cut off: so Horizon was seen on 28 December 2026. The car's window follows that item. So it is made as wide as the screen while a design is shown and the bands are
-    // away, and gets its own place and width back as soon as one of these ends.
-    property var frame: null                      // that item
-    property var own: null                        // its own place and width, while it has ours
-    readonly property var pane: Window.contentItem                     // as big as the window really is (Window.width is newer than the NAC's Qt)
-    property real glass: pane ? pane.width : ScreenInfo.width
-    property bool stuck: false                    // it did not follow
-    readonly property int side: own ? own.x : 0   // this wide is the part under one of the bands
-    readonly property bool spread: shown && beside && bands.can && !stuck
-    onSpreadChanged: if (spread) take(); else give()
-    function take() {
-        for (var i = stage.parent; i && !frame; i = i.parent) if (i.objectName === "Screen") frame = i
-        if (!frame || own) return
-        own = {x: frame.x, width: frame.width}
-        frame.x = 0; frame.width = ScreenInfo.width
-        follow.looks = 0; follow.restart()
-    }
-    function give() {
-        if (frame && own) { frame.x = own.x; frame.width = own.width }
-        own = null
-    }
-    Timer {                                       // Counted in looks, not in time: while the NAC loads the design everything stands still, the news about the window too
-        id: follow
-        property int looks: 0
-        interval: 400; repeat: true
-        onTriggered: if (!stage.own || stage.glass >= ScreenInfo.width) stop(); else if (++looks >= 8) { stop(); stage.stuck = true }
-    }
-    property bool ready: false                    // it is known which width it gets: only then the design is drawn, once
-    Connections { target: bands; onLookedChanged: stage.ready = true }
-    Timer { interval: 1200; running: !stage.ready; onTriggered: stage.ready = true }
+    // ---- the whole width (Wide.qml)
+    readonly property alias beside: broad.beside
+    readonly property alias own: broad.own
+    readonly property alias side: broad.side
+    readonly property alias stuck: broad.stuck
+    readonly property alias ready: broad.ready
+    Wide { id: broad; reader: stage.reader; shown: stage.shown; over: stage.menu && !stage.reverse }
 
-    Component.onCompleted: { time(); if (!beside) ready = true }
+    Component.onCompleted: time()
     function time() { clock = Qt.formatTime(new Date(), "hh:mm") }
-    Component.onDestruction: give()
     Course { id: course; reader: stage.reader; on: stage.shown }
     onReaderChanged: if (reader) months(F.lastMonths("", new Date()).slice(0, 2))
     function months(keys) {                       // pale in the background, so two months have to do
@@ -103,8 +76,6 @@ Item {
         })
     }
     onShownChanged: if (shown) time(); else menu = false
-
-    Bands { id: bands; reader: stage.reader; wide: stage.shown && stage.beside; over: stage.menu && !stage.reverse }
 
     Rectangle { anchors.fill: parent; color: "black" }
     Loader {

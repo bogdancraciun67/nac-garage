@@ -142,6 +142,20 @@ function perText(d, name) {                       // "15.8", with a name "15.8 k
 // drive, and months can be added up.
 function electric(d) { return d.km > 0 && d.ekm !== undefined ? 100 * d.ekm / d.km : undefined }
 
+// ---- hills ----
+// The height comes from the car's own navigation. A drive that ends higher than it began has put energy into the climb: mass x 9.81 x height. Only the end above the start counts, what goes up
+// and comes down again is a wash. mass: Car.js, about; 0 = not known, then there are only the metres.
+function hill(d, mass) {                          // {up, down, rise: metres, kwh, flat: kWh/100 km without the climb}, undefined unless the height is known for nearly the whole drive
+    if (!(d.km >= 1) || !(d.highkm >= 0.9 * d.km)) return undefined
+    var h = {up: d.climb, down: d.fall, rise: d.rise}, per = per100(d)
+    if (!mass) return h
+    h.kwh = mass * 9.81 * d.rise / 3.6e6
+    if (per !== undefined && !d.starts && !(d.enginesecs > 0) && own(d) && per - 100 * h.kwh / d.km > 0) h.flat = per - 100 * h.kwh / d.km
+    return h
+}
+function hillText(h) { return fixed(h.up) + " m up \u00b7 " + fixed(h.down) + " m down" }
+function flatText(h, d) { return h && h.flat !== undefined && Math.abs(h.flat - per100(d)) >= 0.3 ? "\u2248 " + fixed(h.flat, 1) + " on the flat, without the climb" : "" }
+
 // the reader's files: drives-YYYY-MM.csv and months.csv
 var DRIVE = ["start", "secs", "moving", "km", "used", "back", "byengine", "litres", "enginesecs", "ekm", "starts", "cold", "soc0", "soc1",
              "temp", "max", "min", "share", "barkm", "barused", "barback", "modes", "column", "cused", "cback", "cbyengine", "cml", "gauge", "cgauge",
@@ -164,6 +178,10 @@ function drives(text, wantColumns) {              // newest first
         // the first ten are always numbers in the file. What the car never sent is a 0 there, and is told by the others:
         d.from = d.max !== undefined ? "power" : w[41] ? "counter" : d.barkm ? "bars" : undefined
         if (d.from === "counter") { d.sure = Number(w[41]); if (w[42]) { d.max = Number(w[42]); d.min = Number(w[43]) } }          // the 508 has no kW
+        if (w.length > 47 && w[47]) {                                                         // the height, if the navigation said it: metres up, down, end above start, for how many km; and in each column above the start
+            d.climb = Number(w[44]); d.fall = Number(w[45]); d.rise = Number(w[46]); d.highkm = Number(w[47])
+            if (wantColumns && w[48]) d.high = w[48].split(",").map(function(x) { return x === "" || isNaN(x) ? null : Number(x) })
+        }
         if (!d.from) d.used = d.back = d.byengine = undefined                                // neither its power nor its bars
         if (!d.litres && d.enginesecs > 60) d.litres = undefined                             // the engine ran, and drank nothing?
         all.push(d)
