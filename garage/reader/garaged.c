@@ -17,6 +17,7 @@
  *   RUN/reader.json  once a minute: still alive, how many messages, what it costs, lowest and highest 12 V, load of the NAC
  *   DATA/drives-YYYY-MM.csv   finished drives, one line each
  *   DATA/months.csv           one line per month, worked out from the month's drives
+ *   DATA/removed.txt          the newest month whose drives went because of data_cap_mb (the sums stay); gone again with no limit
  *   DATA/current.bin          the drive that is not finished yet, in case the power goes (at most every 5 minutes); held1.bin ... held4.bin: ended ones that
  *                             wait for room. One that is damaged or of another version is set aside as *.old, never read and never deleted here
  *   DATA/charges.csv          one line for each time at the cable (moments.h)
@@ -46,6 +47,7 @@
  *
  * Sums as in tools/nac-probe-kit/pc/drive.py (tested there and here with simulated drives, and with the first recorded drive of the 508).
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -83,8 +85,10 @@ static const char *const KIND[] = {"unknown", "petrol", "hybrid", "electric", "d
 static char car[24], said[12];     /* car= and powertrain= of garage.conf */
 static char like[24];              /* like=508 or like=e2008: a car with the same battery and motor, so what was found out about that one counts here too. After powertrain(): the car itself, if it is one of these two; empty = none */
 static int kind = UNKNOWN;         /* what drives this car; only powertrain() decides it */
+static int rear_conf = 0;          /* rear=on: a second motor at the back */
 static int sign_set = 0;           /* power_plus=using (1), charging (-1), auto (0) */
 static double stand_min = 10;      /* a drive ends after standing this long */
+static int cap_mb = 10;            /* data_cap_mb=: what the saved drives may take on the NAC, 0 = no limit */
 static int record = 1;             /* DATA/settings.txt: keep the drives */
 static int keeping = 1;            /* ... this one too */
 static int data_ok = 1;            /* 0: no room or no folder, nothing is kept */
@@ -302,7 +306,7 @@ static void close_bar(double at, double km_at) {                 /* at: seconds 
 
 /* The same rule as in the pages (car/qml/Car.js, tests/powertrain.csv). Unknown: everything is counted, so that nothing is lost, and
    the pages show nothing that depends on it. */
-static int model_kind(const char *name) { return !strcmp(name, "508") ? HYBRID : !strcmp(name, "e2008") ? ELECTRIC : UNKNOWN; }
+static int model_kind(const char *name) { return !strcmp(name, "508") || !strcmp(name, "508-pse") ? HYBRID : !strcmp(name, "e2008") ? ELECTRIC : UNKNOWN; }
 static int powertrain(void) {
     int by_name = model_kind(car), k = UNKNOWN;
     if (*said) for (int i = PETROL; i <= DIESEL; i++) if (!strcmp(said, KIND[i])) k = i;
@@ -339,7 +343,12 @@ static double speed(void) { return num(F_SPEED, 0) * 0.01; }
 static int kw_real(void) { return d.kw_alive >= ALIVE && d.kw_alive >= 0.05 * d.moving; }     /* in this drive. One odd value is no power, and a value that stays at 0 is not filled in */
 static int power_known(void) { return known(F_KW) && (learned || kw_real()); }
 static double needle(void) { return known(F_NEEDLE) ? (double)val[F_NEEDLE] * 0.5 - 50 : -99; }   /* % of drive power, below 0 the car is slowed down; -99 = not known */
-static int motor(void) { return seen[F_MOTOR2] ? (int)val[F_MOTOR2] : seen[F_MOTOR] ? (int)val[F_MOTOR] : -1; }      /* 0 off, 1 driving, 2 slowing the car, 3 generator. The first one is always 0 on the 508 */
+/* A second motor at the back (508 PSE, or rear=on): 3E1 says both, field 818 the rear one and 819 the front one (only the front one can be a generator; on the 508, which has no rear one, 818 is
+   always 0). Without one, the first is taken when the second is not sent, as before. */
+static int rear_motor(void) { return kind == HYBRID && (!strcmp(car, "508-pse") || rear_conf); }
+static int motor(void) { return seen[F_MOTOR2] ? (int)val[F_MOTOR2] : seen[F_MOTOR] && !rear_motor() ? (int)val[F_MOTOR] : -1; }      /* 0 off, 1 driving, 2 slowing the car, 3 generator */
+static int motor2(void) { return rear_motor() && seen[F_MOTOR] && val[F_MOTOR] <= 2 ? (int)val[F_MOTOR] : -1; }
+static int drives(void) { return motor() == 1 || motor2() == 1; }
 static int won_by(void) { return engine_runs() && !(needle() > -99 && needle() < 0); }          /* range won now: 0 by slowing down, 1 by the engine (tried out with eSave at 10 km/h) */
 static double best_km(void) { return d.wheel_km + d.km - d.wheel_at; }
 static void wheel_step(void) {                                   /* the wheel counter is exact to 0.1 m, but starts at 0 again with the ignition, and wraps: only where it fits the speed */
@@ -451,6 +460,7 @@ static struct tm *here(time_t t) {                               /* the time on 
 #endif
     return localtime(&t);
 }
+#include "cold.h"
 #include "sport.h"
 #include "early.h"
 #include "climate.h"
@@ -588,9 +598,10 @@ static void live(double t, int on_line) {
         if (is || !(charging() || cable())) put(",\"kw\":%.1f,\"about\":1", is);
         if (en.down > 0) put(",\"wins\":%.1f", en.down);            /* kW won back, before what heating and all the rest take of it */
         put(",\"flow\":%d", charging() ? 4 : is > 0 ? 1 : is < 0 && v > 0 ? 2 : 0);
-    } else if (pct > -99) put(",\"flow\":%d", pct < 0 && v > 0 ? 2 : charged && won_by() ? 3 : motor() == 1 ? 1 : 0);
+    } else if (pct > -99) put(",\"flow\":%d", pct < 0 && v > 0 ? 2 : charged && won_by() ? 3 : drives() ? 1 : 0);
     if (pct > -99) put(",\"needle\":%.1f", pct);                  /* % of drive power, as the cluster shows it */
     if (motor() >= 0) put(",\"motor\":%d", motor());
+    if (motor2() >= 0) put(",\"motor2\":%d", motor2());
     if (known(F_WON)) put(",\"rate\":%d", charged ? 2 * (int)val[F_WON] : 0);             /* km of range won per hour */
     if (power_known() && v > 5) put(",\"per100\":%.0f", kw * 100 / v);
     else if (energy_on() && en.kw && v > 5) put(",\"per100\":%.0f", en.kw * 100 / v);
@@ -603,6 +614,8 @@ static void live(double t, int on_line) {
     if (seen[F_MODE]) put(",\"mode\":%d", (int)val[F_MODE]);
     put(",\"barmin\":%.0f", bar_seconds() / 60);                  /* the car's own bars: one in so many minutes */
     if (known(F_TEMP)) put(",\"temp\":%.1f", val[F_TEMP] * 0.5 - 40);
+    cold_put();
+    if (known(F_ODO)) put(",\"odo\":%d", (int)(val[F_ODO] / 10));   /* km, whole: for the reminders of the page Papers (car/qml/Dates.js) */
     if (seen[F_CHARGE]) put(",\"charging\":%d", val[F_CHARGE] == 1);
     if (seen[F_IGNITION] || seen[F_PHASE]) put(",\"off\":%d", switched);
     if (seen[F_PLUG]) put(",\"plug\":%d", (int)val[F_PLUG]);        /* the cluster's cable lamp: 0 off, 1 on, 2 flashing */
@@ -796,6 +809,30 @@ static void drive_line(const char *start) {
     if (r.about == 1) put(";%.2f;%d;%d", d.sure_km, r.max, r.min); else if (r.about) put(";%.2f;;", d.sure_km); else put(";;;");
     if (climbed()) { put(";%.0f;%.0f;%.0f;%.2f", d.climb, d.fall, d.rise, d.high_km); climb_row(";", "", "\n"); } else put(";;;;;\n");
 }
+/* The saved drives have a limit (data_cap_mb). It is looked at when a drive ends: over it, whole months go, the oldest first, and only months older
+   than that of the drive just written. months.csv keeps their sums. removed.txt tells "garage.cmd CAR data back" not to bring them again. */
+static int month_file(const char *name) {                        /* drives-YYYY-MM.csv */
+    int y, m, n = 0;
+    return strlen(name) == 18 && sscanf(name, "drives-20%2d-%2d.csv%n", &y, &m, &n) == 2 && n == 18;
+}
+static void keep_room(const char *just) {
+    while (cap_mb > 0) {
+        DIR *dir = opendir(data_dir);
+        if (!dir) return;
+        double size = 0;
+        char oldest[20] = "", upto[12];
+        for (struct dirent *e; (e = readdir(dir)); ) {
+            struct stat st;
+            if (!month_file(e->d_name) || stat(path(data_dir, e->d_name), &st)) continue;
+            size += st.st_size;
+            if (strcmp(e->d_name, just) < 0 && (!*oldest || strcmp(e->d_name, oldest) < 0)) snprintf(oldest, sizeof oldest, "%.18s", e->d_name);
+        }
+        closedir(dir);
+        if (size <= cap_mb * 1048576.0 || !*oldest || remove(path(data_dir, oldest))) return;
+        write_file(data_dir, "removed.txt", upto, snprintf(upto, sizeof upto, "%.7s\n", oldest + 7), 1);
+        fprintf(stderr, "garaged: %s is gone, the saved drives were over data_cap_mb=%d\n", oldest, cap_mb);
+    }
+}
 static int keep_drive(void) {                                    /* one line in the month's file, read again; then the month's sum. 0: it could not be written */
     char month[16], name[40], line[400];
     const char *start = started(month, name);
@@ -823,6 +860,7 @@ static int keep_drive(void) {                                    /* one line in 
     if (f) fclose(f);
     if (!found) put("%s", sums);
     data_ok = !write_file(data_dir, "months.csv", out, len, 1);  /* if not: the next drive of this month brings it right */
+    if (data_ok) keep_room(name);                                /* no drive goes while the sums cannot be written */
     return 1;
 }
 static int finish(double end) {                                  /* the drive is over: one line, then a clean sheet. 0: it stays open, no room or no date yet */
@@ -970,12 +1008,13 @@ static void second(double t) {                                   /* what the dri
     cell_second();
     near_second();
     climb_second(t);
+    cold_second();
 }
 
 static void settings(void) {
     char line[200];
     FILE *f = fopen(config, "rb");
-    car[0] = said[0] = like[0] = 0; may_ask = 1;
+    car[0] = said[0] = like[0] = 0; may_ask = 1; rear_conf = 0; cold_limit = 60; cap_mb = 10;
     while (f && fgets(line, sizeof line, f)) {
         char *e = strchr(line, '=');
         if (line[0] == '#' || !e) continue;
@@ -983,12 +1022,16 @@ static void settings(void) {
         for (size_t n = strlen(e); n && strchr(" \t\r\n", e[n - 1]); ) e[--n] = 0;      /* a blank behind it does not count */
         if (!strcmp(line, "car")) snprintf(car, sizeof car, "%.23s", e);
         if (!strcmp(line, "like")) snprintf(like, sizeof like, "%.23s", e);
+        if (!strcmp(line, "rear")) rear_conf = !strcmp(e, "on");
+        if (!strcmp(line, "cold_oil")) cold_limit = atoi(e);
+        if (!strcmp(line, "data_cap_mb")) cap_mb = atoi(e);
         if (!strcmp(line, "powertrain")) snprintf(said, sizeof said, "%.11s", e);
         if (!strcmp(line, "power_plus")) sign_set = !strcmp(e, "using") ? 1 : !strcmp(e, "charging") ? -1 : 0;
         if (!strcmp(line, "ask")) may_ask = strcmp(e, "off") != 0;
         if (!strcmp(line, "stand_minutes") && atof(e) >= 1) stand_min = atof(e);
     }
     if (f) fclose(f);
+    if (!cap_mb) remove(path(data_dir, "removed.txt"));         /* no limit any more: the old months may come back */
     kind = powertrain();
     f = fopen(path(data_dir, "sign.txt"), "rb");
     if (f) { if (fgets(line, sizeof line, f)) learned = !strncmp(line, "using", 5) ? 1 : !strncmp(line, "charging", 8) ? -1 : 0; fclose(f); }

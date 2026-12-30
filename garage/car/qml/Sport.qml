@@ -9,6 +9,7 @@ Page {
     property var garage: null
     property var reader: null
     property string want: "s"
+    readonly property bool cold: true             // this page says itself that the engine is cold: not in the header too (Home.qml)
     property int every: s.state === "run" || s.speed > 0 ? 100 : 250
     readonly property var s: reader ? reader.sport : ({})
     readonly property bool on: !!reader && reader.on && s.speed !== undefined
@@ -96,6 +97,7 @@ Page {
                 text: page.on ? F.fixed(page.s.speed) : F.NONE
             }
             Text1 { x: 266 * u; anchors.baseline: speed.baseline; size: 38 * u; color: Style.ambiance.color_info; text: "km/h" }
+            Cold { y: 160 * u; size: 22 * u; live: page.s; visible: !!page.s.cold }      // reader/cold.h: also while the engine is off, full pedal starts it
             Text1 {
                 id: word
                 x: parent.end - width; y: 17 * u; size: 28 * u

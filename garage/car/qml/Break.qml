@@ -12,6 +12,7 @@ Item {
     property string want: "c"                     // the gear is among the car's own values
     property int every: 500                       // the first metre counts
     readonly property bool level: host.active     // a game has the battery itself: not in the header too (Home.qml)
+    readonly property bool playing: host.active   // no reminder over a game (Home.qml)
     property string game: ""
     property var best: ({})
     readonly property string barred: !reader || !reader.looked ? "..." : G.barred(reader.live, reader.car, reader.recorder)

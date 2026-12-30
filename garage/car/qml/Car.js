@@ -6,7 +6,8 @@
 // that car. Any other car needs  powertrain=petrol, diesel, hybrid or electric  too.  Nothing said, a word nobody knows, or two that do not
 // fit together: "unknown". Then every page that depends on it stays away, and nothing is guessed. Drives are still kept, with all values.
 // like=508 or like=e2008: a sister model with the same battery and motor. What was measured in that one counts for it too; its pictures and seats do not. massage=on: it has
-// massage in its front seats. Both only for cars that are not in this list.
+// massage in its front seats. Both only for cars that are not in this list (the PSE, of which nothing was measured, takes massage=on too).
+// rear: a second electric motor at the back (4-wheel drive): the 508 PSE, or rear=on in garage.conf of another hybrid. Nothing was measured in a PSE: no scale, mass or percent.
 // map: how fast its battery can be charged at which % and temperature is known (Charge.js), and the recorder says about how warm it is (reader/cell.h).
 // reach: kWh in 1 % of the battery while driving at 1 degree; with it the range on each kind of road is worked out (Reach.js). Found on 29 December 2026: 11 % for 3.9 kWh, and the car's own
 // range (86 km with 36 % at 15.9 kWh/100 km) says the same.
@@ -15,9 +16,10 @@
 // power of the chosen drive mode, so 1 % is worth more in Hybrid (225 hp) than in Electric (110 hp). modes: [needle %, kW], straight lines between them;
 // km: kWh in one km of range won. Worked out from two recorded drives (reports/508 - kW from the needle.md). Without heating, lights and computers.
 var CARS = {
-    "508":   {kind: "hybrid",   name: "508 Hybrid", massage: true,  carline: 30, percent: 0.10, mass: 1850,      // carline: number of the car's own pictures; percent: kWh in 1 % of the battery, about
+    "508":   {kind: "hybrid",   name: "508 Hybrid", massage: true,  carline: 30, percent: 0.10, mass: 1850,      // carline: number of the car's own pictures, byNumber: take them by that number first (else by what the car's list answers); percent: kWh in 1 % of the battery, about
               scale: {modes: {7: [[0, 0], [100, 32], [200, 77]], 9: [[0, 0], [125, 81], [200, 81]]}, km: 0.18}},
-    "e2008": {kind: "electric", name: "e-2008",     massage: false, carline: 25, percent: 0.45, map: true, reach: 0.38, mass: 1640}
+    "e2008": {kind: "electric", name: "e-2008",     massage: false, carline: 25, percent: 0.45, map: true, reach: 0.38, mass: 1640},
+    "508-pse": {kind: "hybrid", name: "508 PSE",    carline: 35, byNumber: true, rear: true}     // 35: the PSE fastback (36 looks like the PSE SW)
 }
 var NAMES = {petrol: "Petrol", diesel: "Diesel", hybrid: "Hybrid", electric: "Electric", unknown: "Car not known"}
 var LITRE = {petrol: 8.9, diesel: 10.0}           // kWh of energy in a litre, about
@@ -30,7 +32,8 @@ function kind(conf) {
 function of(conf) {
     var k = kind(conf), known = k !== "unknown", own = CARS[conf.car], twin = CARS[conf.like]
     var car = own ? own : twin && twin.kind === k ? {scale: twin.scale, percent: twin.percent, map: twin.map, reach: twin.reach, mass: twin.mass} : {}
-    if (!own) { car.massage = conf.massage === "on"; car.name = /^[a-z0-9-]+$/.test(conf.car || "") ? title(conf.car, k) : "" }
+    if (!own) car.name = /^[a-z0-9-]+$/.test(conf.car || "") ? title(conf.car, k) : ""
+    var massage = own && own.massage !== undefined ? own.massage : conf.massage === "on"           // the car's own answer, else the owner's
     return {
         kind: k,
         known: known,
@@ -47,8 +50,10 @@ function of(conf) {
         map: known && !!car.map,                       // what a fast charger can give: the map of the battery
         reach: known && car.reach || 0,                // how far it goes on each kind of road
         mass: known && car.mass || 0,                  // what a climb costs
-        massage: known && !!car.massage,
+        massage: known && massage,
+        rear: known && !!(car.rear || (!own && k === "hybrid" && conf.rear === "on")),
         carline: known && car.carline || 0,            // 0: no pictures of its drive
+        byNumber: known && !!car.byNumber,
         name: known && car.name || NAMES[k]
     }
 }

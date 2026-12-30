@@ -13,6 +13,7 @@ Page {
     property int every: 1000
     readonly property var has: garage ? garage.has : Car.NOTHING
     title: "Live"
+    taken: garage ? garage.taken : 0             // the engine is still cold: the capsule in the header (Cold.qml)
     note: reader ? F.word(reader.car, 838).replace(F.NONE, "") : ""                       // the drive mode
     onReaderChanged: if (reader && reader.live.charge) tabs.switchToTab(1)                 // it stands at a cable
 

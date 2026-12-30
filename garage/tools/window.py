@@ -30,11 +30,62 @@ WIFI = 'OPEN-MY-NAC'
 PROMPT = 'Type yes to go on: '                                   # garage.py, ask()
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 GUIDE = 'https://github.com/bogdancraciun67/nac-garage'
-KNOWN = {'508': 'Peugeot 508 Hybrid', 'e2008': 'Peugeot e-2008'}
+KNOWN = {'508': 'Peugeot 508 Hybrid', '508-pse': 'Peugeot 508 PSE', 'e2008': 'Peugeot e-2008'}
+MOTORS = {'508': '225 hp, front-wheel drive', '508-pse': '360 hp, two electric motors'}                   # beside the two 508, to tell them apart
 KINDS = {'petrol': 'Petrol', 'diesel': 'Diesel', 'hybrid': 'Plug-in hybrid', 'electric': 'Electric'}
-PARTS = [('sport', 'Sport', 'sprint times, only while driving on your own'), ('settings', 'Settings', 'prices, which drives are kept'), ('switches', 'Mods', 'switch your mods of nac_unchained on and off'),
+PARTS = [('sport', 'Sport', 'sprint times, only while driving on your own'), ('settings', 'Settings', 'prices, which drives are kept'), ('papers', 'Papers', 'inspection, insurance, vignettes, your own reminders'), ('switches', 'Mods', 'switch your mods of nac_unchained on and off'),
          ('adjust', 'Adjust', 'the mods\' own settings, like the height of the map'), ('designs', 'Designs', 'ten looks for the whole screen'), ('break', 'Break', 'five games, only while the car stands'),
          ('height', 'Hills', 'metres up and down on each drive, what a climb costs')]
+
+
+# the other things in garage.conf that the step Settings sets: (name, words, [(value, words)], counts after, only for these drives or cars)
+ENGINES, BATTERIES, FUELS = ('petrol', 'diesel', 'hybrid'), ('electric', 'hybrid'), ('petrol', 'diesel', 'hybrid')
+CHOICES = [('stand_minutes', 'A drive ends after', [('5', '5 min'), ('10', '10 min'), ('15', '15 min'), ('30', '30 min')], 'restart', None),
+           ('data_cap_mb', 'Room for saved drives', [('5', '5 MB'), ('10', '10 MB'), ('20', '20 MB'), ('0', 'no limit')], 'restart', None),
+           ('cold_oil', 'Engine "cold" below', [('50', '50 \u00b0C'), ('60', '60 \u00b0C'), ('70', '70 \u00b0C'), ('0', 'never')], 'restart', ENGINES),
+           ('tile', 'The tile is in', [('vehicle', 'Vehicle Apps'), ('connectivity', 'Connectivity')], 'install', None),
+           ('screen', 'Screen', [('10', '10 inch'), ('7', '7 inch')], 'install', None),
+           ('massage', 'Front seat massage', [('off', 'no'), ('on', 'yes')], 'install', 'other seats')]          # the 508 and the e-2008 are known
+WHEN = {'restart': 'after a restart', 'install': 'with Install'}
+
+
+def kind_of(car):
+    """what drives it, out of its name or its garage.conf"""
+    if car in G.DRIVE:
+        return G.DRIVE[car]
+    f = G.WS/car/'garage.conf'
+    said = re.search(r'^powertrain=(\w+)', f.read_text(encoding='utf-8'), re.M) if f.exists() else None
+    return said[1] if said else ''
+
+
+def offered(car):
+    """the choices that fit this car"""
+    kind = kind_of(car)
+    return [c for c in CHOICES if c[4] is None or (car not in G.OWN if c[4] == 'other seats' else kind in c[4])]
+
+
+def conf_text(car):
+    f = G.WS/car/'garage.conf'
+    return (f if f.exists() else G.APP/'car/garage.conf').read_text(encoding='utf-8')
+
+
+def values_of(car):
+    """{name: value} of everything in the car's garage.conf, a line it has not yet: the template's"""
+    lines = lambda text: dict(x.strip().split('=', 1) for x in text.splitlines() if '=' in x and x[:1] != '#')
+    return {**lines((G.APP/'car/garage.conf').read_text(encoding='utf-8')), **lines(conf_text(car))}
+
+
+def price(words):
+    """"1,30" -> "1.30", nothing -> "" (no price), anything else that is no price -> None"""
+    t = words.strip().replace(',', '.')
+    if not t:
+        return ''
+    return f'{float(t):.2f}' if re.fullmatch(r'\d{1,2}(\.\d{1,2})?', t) and float(t) >= 0.01 else None
+
+
+def chosen(car):
+    """the settings of this car were saved in the window"""
+    return (G.WS/car/'settings-chosen').exists()
 
 
 # ---- without the window ----
@@ -94,10 +145,9 @@ def backup_age(car):
 
 
 def parts_of(car):
-    """{part: on or off} out of the car's garage.conf, None: not made yet"""
-    f = G.WS/car/'garage.conf'
-    text = (f if f.exists() else G.APP/'car/garage.conf').read_text(encoding='utf-8')
-    return {k: bool(re.search(rf'^{k}=on\s*$', text, re.M)) for k, *_ in PARTS}
+    """{part: on or off} out of the car's garage.conf; one that it does not have yet is as in the template, which garage.py adds before it sends"""
+    said = values_of(car)
+    return {k: said.get(k) == 'on' for k, *_ in PARTS}
 
 
 def keep_parts(car, wanted, more=()):
@@ -191,7 +241,7 @@ class Job(threading.Thread):
 
 # ---- the window ----
 BG, SIDE, CARD, LINE, TEXT, DIM, BLUE, GREEN, WARN = '#0c1117', '#111922', '#18222d', '#2a3745', '#f2f5f8', '#93a1b0', '#1f8fe0', '#5fd08a', '#ffb454'
-STEPS = [('car', 'Your car'), ('connect', 'Connect'), ('backup', 'Backup'), ('install', 'Install'), ('restart', 'Restart the screen'), ('keep', 'Keep it')]
+STEPS = [('car', 'Your car'), ('connect', 'Connect'), ('backup', 'Backup'), ('settings', 'Settings'), ('install', 'Install'), ('restart', 'Restart the screen'), ('keep', 'Keep it')]
 
 
 class Window:
@@ -213,6 +263,7 @@ class Window:
         self.new = (G.APP/'VERSION').read_text(encoding='utf-8').strip()
         self.car, self.nac, self.state, self.page, self.aim = car, None, None, '', ''      # aim: an older version that was gone back to on purpose
         self.job, self.then, self.said, self.note, self.good, self.events, self.closing = None, None, '', '', True, queue.Queue(), False
+        self.form, self.side_of_settings = None, 'pages'
         self.side = tk.Frame(self.root, bg=SIDE, width=self.px(270))
         self.side.pack(side='left', fill='y')
         self.side.pack_propagate(False)
@@ -244,10 +295,10 @@ class Window:
         b.pack(**{**({'side': side, 'padx': (0, self.px(12))} if side else {'anchor': 'w', 'pady': (0, self.px(10))}), **pack})
         return b
 
-    def pick(self, where, words, var, value=None, do=None, width=0, **pack):
+    def pick(self, where, words, var, value=None, do=None, width=0, size=17, **pack):
         """a choice as a button that lights up: one of several (value), or on and off"""
-        look = dict(text=words, variable=var, command=do or (lambda: None), indicatoron=False, font=self.font(17, True), fg=TEXT, bg=CARD, selectcolor=BLUE, activebackground=LINE, activeforeground=TEXT,
-                    relief='flat', offrelief='flat', overrelief='flat', bd=0, highlightthickness=0, cursor='hand2', padx=self.px(14), pady=self.px(6), width=width)
+        look = dict(text=words, variable=var, command=do or (lambda: None), indicatoron=False, font=self.font(size, True), fg=TEXT, bg=CARD, selectcolor=BLUE, activebackground=LINE, activeforeground=TEXT,
+                    relief='flat', offrelief='flat', overrelief='flat', bd=0, highlightthickness=0, cursor='hand2', padx=self.px(14 if size > 15 else 10), pady=self.px(6 if size > 15 else 3), width=width)
         c = tk.Checkbutton(where, **look) if value is None else tk.Radiobutton(where, value=value, **look)
         c.pack(**pack)
         return c
@@ -261,7 +312,7 @@ class Window:
         s = self.state or {}
         here = s.get('there') and s.get('version') == (self.aim or self.new) and not s.get('again')
         age = backup_age(self.car) if self.car else None
-        return {'car': bool(self.car), 'connect': bool(self.nac), 'backup': age is not None and age <= G.FRESH, 'install': bool(here), 'restart': bool(here and not s['trial']), 'keep': bool(here and s['on'])}[step]
+        return {'car': bool(self.car), 'connect': bool(self.nac), 'backup': age is not None and age <= G.FRESH, 'settings': bool(self.car) and chosen(self.car), 'install': bool(here), 'restart': bool(here and not s['trial']), 'keep': bool(here and s['on'])}[step]
 
     def next(self):
         """the first step that is still to do"""
@@ -296,8 +347,7 @@ class Window:
             low.pack(side='bottom', fill='x', padx=self.px(22), pady=self.px(20))
             tk.Label(low, text=dict(cars()).get(self.car, self.car), font=self.font(15, True), fg=TEXT, bg=SIDE).pack(anchor='w', pady=(0, self.px(2)))
             tk.Label(low, text=self.words_of_state(), font=self.font(13), fg=DIM, bg=SIDE, justify='left', wraplength=self.px(225)).pack(anchor='w', pady=(0, self.px(12)))
-            for words, page in (('What it shows', 'parts'), ('More', 'more')):
-                self.button(low, words, lambda p=page: self.may() and self.go(p), big=False)
+            self.button(low, 'More', lambda: self.may() and self.go('more'), big=False)
         self.body = tk.Frame(self.main, bg=BG)
         self.body.pack(fill='both', expand=True, padx=self.px(40), pady=(self.px(34), 0))
         self.foot = tk.Frame(self.main, bg=BG)
@@ -345,20 +395,21 @@ class Window:
     def page_car(self):
         self.title('Which car is it?', f'Garage is for the NAC Wave 4 screen with firmware 44.07.33.32 or 44.06.44.22. On any other it stops and changes nothing.')
         for name, words in cars():
-            self.button(self.body, words, lambda n=name: self.choose(n), big=False).configure(font=self.font(20), width=26, anchor='w', bg=BLUE if name == self.car else CARD)
+            words += f' \u00b7 {MOTORS[name]}' if name in MOTORS else ''
+            self.button(self.body, words, lambda n=name: self.choose(n), big=False).configure(font=self.font(20), width=44, anchor='w', bg=BLUE if name == self.car else CARD)
         self.button(self.body, 'Another car \u2026', self.another, big=False)
 
     def choose(self, car):
         if not self.may():
             return
         if car != self.car:
-            self.state = self.nac = None
+            self.state = self.nac = self.form = None
             self.aim = ''
         self.car = car
         self.go(self.next())
 
     def another(self):
-        self.name, self.kind, self.small, self.like = tk.StringVar(value='3008'), tk.StringVar(value='petrol'), tk.IntVar(), tk.IntVar()
+        self.name, self.kind, self.small, self.like, self.rear = tk.StringVar(value='3008'), tk.StringVar(value='petrol'), tk.IntVar(), tk.IntVar(), tk.IntVar()
         self.go('new')
 
     def page_new(self):
@@ -372,7 +423,8 @@ class Window:
             self.pick(f, words, self.kind, k, self.sister, side='left', padx=(0, self.px(8)))
         self.text(self.body, 'Only if it is so:', 15, DIM, pady=(self.px(14), self.px(4)))
         self.pick(self.body, 'Small 7-inch screen', self.small, anchor='w', pady=(0, self.px(8)))
-        self.twin = self.pick(self.body, '', self.like)
+        self.twin = self.pick(self.body, '', self.like, do=lambda: self.rear.set(0))
+        self.motor2 = self.pick(self.body, 'Electric motor at the rear too (4-wheel drive)', self.rear, do=lambda: self.like.set(0))
         self.after_twin = tk.Frame(self.body, bg=BG)
         self.after_twin.pack(anchor='w')
         self.button(self.body, 'Go on', self.make, pady=(self.px(14), 0))
@@ -382,16 +434,21 @@ class Window:
         words = {'electric': '50 kWh battery and 100 kW motor: e-208, DS 3, Corsa-e, Mokka-e (up to 2023)', 'hybrid': '225 hp and front-wheel drive: 3008, DS 7, C5 Aircross, Grandland X'}.get(self.kind.get())
         if clicked:
             self.like.set(0)
+            self.rear.set(0)
         self.twin.pack_forget()
+        self.motor2.pack_forget()
         if words:
             self.twin.configure(text=words)
             self.twin.pack(anchor='w', before=self.after_twin)
+        if self.kind.get() == 'hybrid':
+            self.motor2.pack(anchor='w', before=self.after_twin, pady=(self.px(8), 0))
 
     def make(self):
         name, kind = self.name.get().strip().lower().replace(' ', '-'), self.kind.get()
         if not re.fullmatch(G.NAME, name):
             return self.warn('Only small letters, digits and "-" for the name, like 3008 or 208-diesel.')
         like = [('like', {'electric': 'e2008', 'hybrid': '508'}[kind])] if self.like.get() else []
+        like += [('rear', 'on')] if kind == 'hybrid' and self.rear.get() else []
 
         def then(code, text):
             if code:
@@ -459,7 +516,7 @@ class Window:
         f = self.row()
         fresh = age is not None and age <= G.FRESH
         if fresh:
-            self.button(f, 'Go on', lambda: self.go('install'), side='left')
+            self.button(f, 'Go on', lambda: self.go(self.next()), side='left')
         self.button(f, 'Back up again' if fresh else 'Back up', self.backup, big=not fresh, side='left')
         self.text(self.body, 'It holds passwords and the car\'s identity. Keep it on this PC and never post it.', 15, DIM, pady=(self.px(16), 0))
 
@@ -467,7 +524,7 @@ class Window:
         def then(code, text):
             if code:
                 return self.go('backup', reason(text), False)
-            self.go('backup', 'The backup is there.') if self.state else self.status('install')
+            self.go('backup', 'The backup is there.') if self.state else self.status()
         if self.needs_nac():
             self.command([], 'Copying from the car to this PC', then, line=f'cmd /d /s /c ""{G.PROBE}" {self.car} backup"', more='One to three minutes. Leave the car\'s screen on.')
 
@@ -477,7 +534,7 @@ class Window:
             self.title(f'Garage {self.aim or self.new} is on the car', 'Nothing to install.' if not self.aim or self.aim == self.new else 'You went back to it.')
             f = self.row()
             self.button(f, 'Go on', lambda: self.go(self.next()), side='left')
-            return self.button(f, f'Update to {self.new}', self.install, big=False, side='left') if self.aim and self.aim != self.new else None
+            return self.button(f, f'Update to {self.new}' if self.aim and self.aim != self.new else 'Install again', self.install, big=False, side='left')
         now, again = s.get('version') if s.get('there') else '', s.get('again')
         self.title(f'Install Garage {self.new}'+(' once more' if again else f' over {now}' if now else ''), ('What is on the car is not whole: '+plain(again).replace(' Run install again', '').rstrip('.')+'. ' if again else '')+'Two pages and one tile more in Applications. No file of Peugeot\'s is changed. '+('Your drives stay. ' if now else '')+'It can be taken off completely at any time.')
         f = self.row()
@@ -517,7 +574,13 @@ class Window:
     def install(self):
         self.aim = ''
         if self.needs_nac():
-            self.command(['install'], 'Installing Garage', self.after('restart', 'Garage is on the car. Its first start is a trial.'), more='Leave the laptop here until it is done.')
+            done = self.after('restart', 'Garage is on the car. Its first start is a trial.')
+
+            def then(code, text):                                # an install keeps the car's old garage.conf: what is chosen here goes there now
+                if code:
+                    return done(code, text)
+                self.command(['settings'], 'Sending your settings to the car', lambda c, t: done(c, t))
+            self.command(['install'], 'Installing Garage', then, more='Leave the laptop here until it is done.')
 
     def page_restart(self):
         self.title('Restart the car\'s screen')
@@ -561,29 +624,76 @@ class Window:
 
     def page_done(self):
         self.title('Garage is yours', 'It is there after every start from now on: Applications \u203a Vehicle Apps, the last tile.')
-        for words in ('Now take the board out of the USB port and restart the car\'s screen once more. Then nobody else can get in over its Wi-Fi.', 'More pages, like the designs and the games, are switched on under \u201cWhat it shows\u201d.', 'Come back with this window whenever you like: for the drives, for an update, or to take it off.'):
+        for words in ('Now take the board out of the USB port and restart the car\'s screen once more. Then nobody else can get in over its Wi-Fi.', 'More pages, like the designs and the games, are switched on under \u201cSettings\u201d.', 'Come back with this window whenever you like: for the drives, for an update, or to take it off.'):
             self.text(self.body, words, 18)
         self.button(self.body, 'Close', self.close, pady=(self.px(10), 0))
 
-    def page_parts(self):
-        self.title('What Garage shows', 'Drives, battery or tank, consumption and range are always there. Blue ones come on top:')
-        self.wanted = {k: tk.IntVar(value=v) for k, v in parts_of(self.car).items()}
-        for k, words, more in PARTS:
-            f = self.row(pady=(0, self.px(5)))
-            self.pick(f, words, self.wanted[k], width=9, side='left', padx=(0, self.px(14)))
-            tk.Label(f, text=more, font=self.font(16), fg=DIM, bg=BG).pack(side='left')
+    def page_settings(self):
+        if not self.car:
+            self.title('Settings', 'Choose your car first.')
+            return self.button(self.body, 'Your car', lambda: self.go('car'))
+        if not self.form or self.form[0] != self.car:            # the values stay while you go from one side to the other
+            now = values_of(self.car)
+            more = {c[0]: tk.StringVar(value=now.get(c[0], '')) for c in offered(self.car)}
+            more.update({k: tk.StringVar(value=now.get(k, '')) for k in ('price_kwh', 'price_litre')}, money=tk.StringVar(value='lei' if now.get('money') == 'lei' else '\u20ac'))
+            self.form = (self.car, {k: tk.IntVar(value=v) for k, v in parts_of(self.car).items()}, more, now)
+        _, parts, more, now = self.form
+        self.title('Settings')
+        f = self.row(pady=(0, self.px(14)))
+        self.tab = tk.StringVar(value=self.side_of_settings)      # kept on the window: a variable that Python forgets leaves its buttons blank
+        for value, words in (('pages', 'What Garage shows'), ('values', 'Values')):
+            self.pick(f, words, self.tab, value, lambda v=value: self.settings_side(v), side='left', padx=(0, self.px(8)))
+        if self.side_of_settings == 'pages':
+            self.text(self.body, 'Drives, battery or tank, consumption and range are always there. Blue ones come on top:', 15, DIM)
+            for k, words, about in PARTS:
+                f = self.row(pady=(0, self.px(3)))
+                self.pick(f, words, parts[k], width=9, size=15, side='left', padx=(0, self.px(14)))
+                tk.Label(f, text=about, font=self.font(15), fg=DIM, bg=BG).pack(side='left')
+        else:
+            kind = kind_of(self.car)
+            f = self.row(pady=(0, self.px(2)))
+            tk.Label(f, text='Prices', font=self.font(16), fg=TEXT, bg=BG, width=20, anchor='w').pack(side='left')
+            for name, words, fits in (('price_kwh', 'a kWh', BATTERIES), ('price_litre', 'a litre', FUELS)):
+                if kind in fits or not kind:
+                    tk.Label(f, text=words, font=self.font(15), fg=DIM, bg=BG).pack(side='left', padx=(0, self.px(6)))
+                    tk.Entry(f, textvariable=more[name], font=self.font(16), fg=TEXT, bg=CARD, insertbackground=TEXT, relief='flat', width=6, justify='center').pack(side='left', ipady=self.px(3), padx=(0, self.px(12)))
+            for value in ('\u20ac', 'lei'):
+                self.pick(f, value, more['money'], value, size=15, side='left', padx=(0, self.px(4)))
+            self.text(self.body, 'Only until you set prices on the page Settings in the car. Empty: no costs are shown.', 13, DIM, pady=(0, self.px(10)))
+            for name, words, choices, counts, _ in offered(self.car):
+                f = self.row(pady=(0, self.px(6)))
+                tk.Label(f, text=words, font=self.font(16), fg=TEXT, bg=BG, width=20, anchor='w').pack(side='left')
+                for value, said in choices:
+                    self.pick(f, said, more[name], value, size=15, side='left', padx=(0, self.px(5)))
+                tk.Label(f, text=WHEN[counts], font=self.font(13), fg=DIM, bg=BG).pack(side='left', padx=(self.px(8), 0))
         there = (self.state or {}).get('there')
-        self.button(self.body, 'Send to the car' if there else 'Keep this choice', self.send_parts, pady=(self.px(14), 0))
+        self.button(self.body, 'Send to the car' if there and self.nac else 'Keep these settings', self.save_settings, pady=(self.px(14), 0))
         if not there:
-            self.text(self.body, 'It goes to the car together with Garage.', 15, DIM)
+            self.text(self.body, 'They go to the car with Garage.', 15, DIM)
 
-    def send_parts(self):
+    def settings_side(self, value):
+        self.side_of_settings = value
+        self.go('settings')
+
+    def save_settings(self):
         if not self.may():
             return
-        keep_parts(self.car, {k: bool(v.get()) for k, v in self.wanted.items()})
-        if (self.state or {}).get('there') and self.needs_nac():
-            return self.command(['settings'], 'Sending your choice to the car', self.after('parts', 'It counts when Garage is opened the next time. \u201cHills\u201d counts after a restart of the car\'s screen.'))
-        self.go('parts', 'Kept.')
+        car, parts, more, now = self.form
+        values = {name: var.get() for name, var in more.items()}
+        for name, words in (('price_kwh', 'a kWh'), ('price_litre', 'a litre')):
+            if name in values:
+                values[name] = price(values[name])
+                if values[name] is None:
+                    self.side_of_settings = 'values'
+                    return self.warn(f'The price of {words} is a number like 1.30, up to 99.99. Nothing was saved.')
+        later = [words for name, words, _, counts, _ in offered(car) if counts == 'install' and values[name] != now.get(name, '')]
+        keep_parts(car, {k: bool(v.get()) for k, v in parts.items()}, list(values.items()))
+        (G.WS/car/'settings-chosen').write_bytes(b'')
+        self.form = None
+        said = f' {", ".join(later)}: with the next Install.' if later else ''
+        if (self.state or {}).get('there') and self.nac:
+            return self.command(['settings'], 'Sending your settings to the car', self.after('settings', 'They are on the car. They count when Garage is opened the next time, some after a restart of the car\'s screen.' + said))
+        self.go(self.next(), 'Your settings are kept. They go to the car with Garage.')
 
     def page_more(self):
         self.title('More')

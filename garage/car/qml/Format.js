@@ -112,6 +112,9 @@ function fuelNow(live) {
 function litres100(d) { return d.km > 1 && d.litres !== undefined ? 100 * d.litres / d.km : undefined }
 // What drives the car at this moment, for Horizon and the page "Live": {value: for the marker in the landscape, text: the number with its sign, unit, doing: in words, more: what stands
 // behind the words}. In kW if it is known, else the needle's %.
+// the electric motor drives: the front one, or the one at the back (508 PSE)
+function motoring(live) { return live.motor === 1 || live.motor2 === 1 }
+function motorSaid(live) { return live.motor !== undefined || live.motor2 !== undefined }
 function powerNow(live, scale) {
     if (fuelOnly(live)) return fuelNow(live)
     if (live.kw === undefined && counted(live)) return {value: 0, about: undefined, unit: "kW", text: NONE, doing: live.plug ? "At the cable" : "Standing", more: ""}
@@ -120,7 +123,7 @@ function powerNow(live, scale) {
         value: x, about: out, unit: kw_ || out !== undefined ? "kW" : "%",
         text: out !== undefined ? "\u2248 " + fixed(out) : !kw_ ? fixed(live.needle) : live.edge && x > 0 ? "\u2265 " + fixed(x) : kw(live),
         doing: kw_ ? (x < 0 ? (live.flow === 3 ? "Charged by the engine" : live.flow === 4 ? "Charging" : "Winning back") : x > 0 ? "Using" : "Nothing used") :
-               x < 0 && moves ? (live.rate === 0 ? "Slowing down" : "Winning back") : live.flow === 3 ? "Engine is charging" : engine ? (live.motor === 1 ? "Engine and motor" : "Petrol engine") :
+               x < 0 && moves ? (live.rate === 0 ? "Slowing down" : "Winning back") : live.flow === 3 ? "Engine is charging" : engine ? (motoring(live) ? "Engine and motor" : "Petrol engine") :
                moves ? (x > 0 ? "Electric" : "Rolling") : "Standing",
         more: kw_ ? "" : out !== undefined ? "needle " + unit(live.needle, 0, "%") : "of the drive power"
     }

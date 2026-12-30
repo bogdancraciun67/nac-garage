@@ -19,7 +19,7 @@ var INFO = {
     "28": {name: "Front and rear camera", again: true, text: "The camera picture over the whole width of the screen, sharper and with more contrast. Pressing the Car key twice opens the front camera. Only for cars with a camera in front and one behind, so not for the e-2008. If it makes trouble it switches itself off, and the car's own picture is back."},
     "29": {name: "Battery over the phone", text: "Battery, range and outside temperature in the upper right corner, over Android Auto and CarPlay. Swipe down from the upper edge at the right to call it, and once more to take it away; it stays as you left it. Needs \u201cPhone on the whole screen\u201d."}
 }
-var NOT_FOR = {"08": "508", "28": "e2008"}       // 08 draws the picture of one rear camera (VisioPark 1), 28 those of a front and a rear one (VisioPark 2)
+var NOT_FOR = {"08": ["508", "508-pse"], "28": ["e2008", "508-pse"]}       // 08 draws the picture of one rear camera (VisioPark 1), 28 those of a front and a rear one (VisioPark 2)
 var WHEN = "A change counts after the next restart of the NAC."
 
 function name(id, mod) {                          // a mod newer than this list: by the name of its folder, "11-lane-colours" -> "11 lane colours"
@@ -31,7 +31,7 @@ function switchable(id) { return !!INFO[id] && !INFO[id].laptop }
 // one line below the name: what is not as usual
 function note(mod, car, all) {
     if (mod.mark === "none") {
-        if (NOT_FOR[mod.id] && NOT_FOR[mod.id] === car) return "Not for this car"
+        if (NOT_FOR[mod.id] && NOT_FOR[mod.id].indexOf(car) >= 0) return "Not for this car"
         if (mod.id === "04" && all.some(function(m) { return m.id === "06" && m.mark !== "none" })) return "Not together with \u201c" + INFO["06"].name + "\u201d"
         return "Not installed. Needs the laptop"
     }

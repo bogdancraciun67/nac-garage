@@ -19,10 +19,11 @@ Item {
     readonly property var car: owner ? owner.car : ({})
     function v(key) { return owner ? owner.v(key) : undefined }
 
-    // the pictures: from the car's own list, and if that does not answer, the same ones as files
-    property int source_: 0                       // 0 list, 1 files, 2 none
+    // the pictures: from the car's own list, and if that does not answer, the same ones as files. For a car whose number is known better than the list may say (the 508 PSE), the files come first
+    property int source_: 0                       // which of the two, 2 none
     function link(part) {
-        return part === "" || source_ > 1 || source_ && !has.carline ? "" : source_ ? "file:///media/datastore/ui/HMIResources/Universes/Pixel_hd/projects/carline_" + has.carline + "/images/asset_PHEV/" + part + ".png" : "image://carline/asset_PHEV/" + part
+        var list = "image://carline/asset_PHEV/" + part, files = has.carline ? "file:///media/datastore/ui/HMIResources/Universes/Pixel_hd/projects/carline_" + has.carline + "/images/asset_PHEV/" + part + ".png" : ""
+        return part === "" || source_ > 1 ? "" : (has.byNumber ? [files, list] : [list, files])[source_]
     }
     function failed() { later.start() }           // not in the middle of loading
     Timer { id: later; interval: 1; onTriggered: if (tab.source_ < 2) tab.source_++ }
@@ -34,6 +35,9 @@ Item {
     readonly property bool moves: live.speed > 0
     // the 508 says what its motor does (3: it charges, driven by the wheels or by the engine); the e-2008 only shows it in the power of its battery, or without that in the power of its drive
     readonly property int motor: hybrid ? live.motor || 0 : flow === 2 ? 2 : moves && (live.kw === undefined ? live.needle > 0 : flow === 1) ? 1 : 0
+    readonly property bool rear: hybrid && has.rear          // a second motor at the back (508 PSE)
+    readonly property int motor2: rear ? live.motor2 || 0 : 0
+    readonly property string rearText: live.motor2 === undefined ? F.NONE : ["Off", "Driving", "Slowing the car"][motor2] || F.NONE
     readonly property string motorText: hybrid ? (live.motor === undefined ? F.NONE : ["Off", "Driving", "Slowing the car", live.needle < 0 ? "Slowing the car" : "Charging"][motor] || F.NONE) :
                                         live.kw === undefined && live.needle === undefined ? F.NONE : ["At rest", "Driving", "Winning back"][motor]
     readonly property var won: live.drive ? live.drive.won : undefined      // km won by slowing down, as the car counts them
@@ -45,6 +49,8 @@ Item {
         x: (parent.width - 1280 * u) / 2 + 62 * u; y: -49 * u
         CarPart { page: tab; part: "batterie/batt_empty"; at_x: 627; at_y: 283; wide: 216; high: 136 }
         CarPart { page: tab; part: tab.bars ? "batterie/batt_0" + tab.bars : ""; at_x: 627; at_y: 283; wide: 216; high: 136 }
+        CarPart { page: tab; must: false; part: tab.rear ? "mel_ar/mel_ar_off" : ""; at_x: 751; at_y: 266; wide: 192; high: 88 }       // the rear motor with its cable, and over it the green or blue one
+        CarPart { page: tab; must: false; part: tab.rear ? "mel_ar/mel_ar_" + (["off", "traction", "charge"][tab.motor2] || "off") : ""; at_x: 751; at_y: 266; wide: 192; high: 88 }
         CarPart { page: tab; part: "mel_ar/wheel_ar"; at_x: 667; at_y: 216; wide: 424; high: 320 }
         CarPart { page: tab; part: "mel_av/wheel_av"; at_x: 279; at_y: 303; wide: 504; high: 320 }
         CarPart { page: tab; part: !tab.hybrid ? "" : tab.engine ? "mth/motor_th_on" : "mth/motor_th_off"; at_x: 453; at_y: 300; wide: 128; high: 136 }
@@ -92,8 +98,16 @@ Item {
     }
     Column {
         x: 25 * u; y: 346 * u
-        Text1 { size: 25 * u; color: Style.ambiance.color_info; text: "ELECTRIC MOTOR" }
-        Text1 { size: 40 * u; text: tab.motorText }
+        Text1 { size: 25 * u; color: Style.ambiance.color_info; text: tab.rear ? "ELECTRIC MOTORS" : "ELECTRIC MOTOR" }
+        Text1 { visible: !tab.rear; size: 40 * u; text: tab.motorText }
+        Repeater {
+            model: tab.rear ? [["Front", tab.motorText], ["Rear", tab.rearText]] : []
+            Row {
+                spacing: 12 * u
+                Text1 { width: 70 * u; size: 30 * u; color: Style.ambiance.color_info; text: modelData[0] }
+                Text1 { size: 30 * u; text: modelData[1] }
+            }
+        }
         Item { width: 1; height: 4 * u }
         Row {
             spacing: 12 * u

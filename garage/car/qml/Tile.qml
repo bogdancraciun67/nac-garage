@@ -7,6 +7,7 @@ Item {
     property string icon                          // a file in /opt/garage/icons, or an image of the car ("image://...")
     property alias text: button.text
     property string value
+    property bool warn: false                     // the value in orange: something is due
     signal tapped()
 
     TwoToneButton {
@@ -21,10 +22,12 @@ Item {
         id: valueLabel
         anchors.horizontalCenter: parent.horizontalCenter
         y: button.y + button.height + plain.baselineOffset - baselineOffset
-        width: Math.min(implicitWidth, parent.width)
+        width: parent.width
+        horizontalAlignment: Text.AlignHCenter
+        fontSizeMode: Text.HorizontalFit; minimumPixelSize: Math.round(size * 0.7)         // seven tiles in a row are narrow: smaller, not cut off
         elide: Text.ElideRight
         size: Style.ambiance.font_size_16
-        color: Style.ambiance.color_1
+        color: tile.warn ? Style.ambiance.color_orange : Style.ambiance.color_1
         text: tile.value
     }
 }

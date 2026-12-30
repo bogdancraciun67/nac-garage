@@ -489,6 +489,10 @@ def part6(nac):
     ok('data of an emptied NAC: the longer files stay on the PC', (code, starts(pc, '2026-12'), len(list(pc.glob('*-before-*.csv'))) > 0), (0, [5, 6], True))
     code, said = nac.say('data', 'back')
     ok('data back after that: all drives', (code, starts(on, '2026-11'), starts(on, '2026-12')), (0, [1, 2, 3], [1, 2, 5, 6]))
+    nac.kept('emptied')
+    (on/'removed.txt').write_text('2026-11\n', newline='\n')
+    code, said = nac.say('data', 'back')
+    ok('data back: a month that the NAC removed for room stays away', (code, starts(on, '2026-11'), starts(on, '2026-12'), 'stay on this PC only' in said), (0, [], [1, 2, 5, 6], True))
     # damaged files, on both sides: half a line, zeros, an empty file. No whole line is lost, nothing of the rest comes along
     nac.kept('drives')
     whole = {f.name: f.read_bytes() for f in pc.glob('*.csv')}
@@ -505,6 +509,12 @@ def part6(nac):
     ok('data back, nothing on this PC', (code, 'There are no drives of the 508 on this PC' in said), (1, True))
     code, said = nac.say('data', 'forward')
     ok('data and another word', (code, 'data, or data back' in said), (1, True))
+    two = ['1;itp;;2026-01-01;2027-01-01;;;;', '2;rca;;2026-01-01;2026-12-31;;;;']
+    (on/'papers.txt').write_text('\n'.join(two)+'\n', newline='\n')
+    nac.say('data')
+    (on/'papers.txt').write_text(two[1]+'\n', newline='\n')
+    code, said = nac.say('data')
+    ok('data: a paper that is not on the NAC any more stays beside', (code, [f.read_text().splitlines() for f in pc.glob('papers-before-*.txt')], (pc/'papers.txt').read_text().splitlines()), (0, [two], two[1:]))
 
 
 def part7(nac):

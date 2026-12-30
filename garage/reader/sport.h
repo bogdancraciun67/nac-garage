@@ -187,6 +187,7 @@ static void sport_file(double t, int on_line) {
     if ((sp.state == S_RUN ? sp.m : sp.end_m) >= 0) put(",\"m\":%.1f", sp.state == S_RUN ? sp.m : sp.end_m);
     if (sp.state == S_DONE && sp.broken) put(",\"broken\":1");
     put(",\"runs\":%d", sp.runs);
+    cold_put();
     sport_times("run", &sp.now, 0);
     sport_times("best", &sp.best, 1);
     put("}\n");

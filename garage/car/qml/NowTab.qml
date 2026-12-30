@@ -17,7 +17,7 @@ Item {
     readonly property bool known: !!reader && reader.on && (kw || live.needle !== undefined)
     readonly property var about: known && !kw ? F.driving(live, has.scale) : undefined
     readonly property bool slowing: known && !kw && live.needle < 0 && live.speed > 0
-    readonly property bool pulls: live.motor === undefined ? live.needle > 0 && live.speed > 0 : live.motor === 1       // the electric motor drives; without its own word, the needle says so
+    readonly property bool pulls: F.motorSaid(live) ? F.motoring(live) : live.needle > 0 && live.speed > 0       // the electric motor drives; without its own word, the needle says so
     readonly property var drive: live.drive || ({})
     readonly property string moment: live.per100 === undefined ? "" : (live.about ? "\u2248 " : "") + F.unit(live.per100, 0, "kWh/100 km")
     property bool fives: false                    // the chart below: every minute, or the car's own values every 5 minutes
@@ -30,7 +30,7 @@ Item {
                                        slowing ? back : live.engine ? petrol : pulls ? used : Style.ambiance.color_info
     readonly property string flowText: kw ? ["Nothing used", "Using", "Winning back", "Charged by the engine", "Charging"][flow] :
                                        slowing ? (live.rate === 0 ? "Slowing down" : "Winning back") : flow === 3 ? "Engine is charging" :
-                                       live.engine ? (live.motor === 1 ? "Engine and motor" : "Petrol engine") : pulls ? (has.both ? "Electric" : "Using") : live.speed > 0 ? "Rolling" : "Standing"
+                                       live.engine ? (F.motoring(live) ? "Engine and motor" : "Petrol engine") : pulls ? (has.both ? "Electric" : "Using") : live.speed > 0 ? "Rolling" : "Standing"
 
     Rectangle { id: square; x: 40 * u; y: 53 * u; width: 22 * u; height: width; color: tab.flowColor }
     Text1 {

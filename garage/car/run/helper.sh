@@ -3,6 +3,7 @@
 # /tmp/garage/request, the guard (garage.sh) sees it within 2 s and starts this script beside itself, one at a time.
 #
 #   request "NUMBER WORDS end"     price KWH LITRE LOST eur|lei | record on|off | plug off|5..80 | best clear | design NAME|none | told      only Garage's own files
+#                                  paper add KIND FIRST LAST KM0 KM1 NAME | paper set ID FIRST LAST KM0 KM1 NAME | paper del ID | paper seen ID STEP STEP
 #                                  mod NN on|off | adjust NN KEY=VALUE ... | before NN            the mods of nac_unchained
 #                                  keep | undo                                                    the question after the restart
 #   marks LIST ... | apply         the old state back: first the marks and the settings (garage.sh start), then the mods' own scripts
@@ -127,6 +128,76 @@ design() {                                      # NAME: this one opens together 
     [ "$1" != live ] || { say "the page Live opens together with Garage"; answer 1 "Garage opens with the page Live."; }
     say "the design $1 opens together with Garage"
     answer 1 "It opens together with Garage from now on."
+}
+
+# ---- papers: inspection, insurance, vignettes, own reminders. DATA/papers.txt, one line a paper, twelve at most (car/qml/Dates.js reads it) ----
+PAPERS="# id;kind;name;first day;last day;km at the start;km when due;reminded by date;reminded by km"
+isdate() {                                      # YYYY-MM-DD of 2020 to 2049, a day there is
+    case $1 in 20[2-4][0-9]-[01][0-9]-[0-3][0-9]) ;; *) return 1 ;; esac
+    y=${1%%-*}; m=${1#*-}; d=${m#*-}; m=${m%-*}; m=${m#0}; d=${d#0}
+    case $m in 1|3|5|7|8|10|12) top=31 ;; 4|6|9|11) top=30 ;; 2) top=28; [ $((y%4)) != 0 ] || top=29 ;; *) return 1 ;; esac
+    [ "${d:-0}" -ge 1 ] && [ "$d" -le "$top" ]
+}
+within() {                                      # FIRST LAST, both dates: not before it, and at most 40 months after it
+    a=${1#*-}; b=${2#*-}
+    am=${a%-*}; ad=${a#*-}; bm=${b%-*}; bd=${b#*-}
+    gap=$(( (${2%%-*} - ${1%%-*}) * 12 + ${bm#0} - ${am#0} ))                    # in months
+    [ $gap -ge 0 ] && [ $gap -le 40 ] || return 1
+    [ $gap != 0 ] || [ "${bd#0}" -ge "${ad#0}" ] || return 1
+    [ $gap != 40 ] || [ "${bd#0}" -le "${ad#0}" ]
+}
+distance() { case $1 in ''|*[!0-9]*|0?*|???????*) return 1 ;; esac; }          # km: at most six digits
+paper_of() {                                    # KIND FIRST LAST KM0 KM1 NAME ("-" for nothing) -> fields: name;first;last;km0;km1. Refuses what does not fit
+    [ $# = 6 ] || refuse "Not a paper."
+    kind=$1 first=$2 last=$3 km0=$4 km1=$5 name=$6
+    [ "$first" != - ] || first=; [ "$last" != - ] || last=; [ "$km0" != - ] || km0=; [ "$km1" != - ] || km1=; [ "$name" != - ] || name=
+    case $kind in itp|rca) [ -z "$name" ] || refuse "Not a paper." ;; vignette|other) case $name in ''|*[!A-Za-z0-9_-]*|???????????????????*) refuse "Not a name." ;; esac ;; *) refuse "Not a paper." ;; esac
+    [ -z "$first" ] || isdate "$first" || refuse "Not a date."
+    if [ -n "$last" ]; then isdate "$last" && [ -n "$first" ] && within "$first" "$last" || refuse "Not a date."; fi
+    if [ -n "$km0$km1" ]; then [ "$kind" = other ] && distance "$km0" && distance "$km1" && [ "$km1" -gt "$km0" ] || refuse "Not a distance."; fi
+    case $kind in other) [ -n "$last$km1" ] || refuse "When is it due?" ;; *) [ -n "$last" ] || refuse "Until when?" ;; esac
+    fields="$name;$first;$last;$km0;$km1"
+}
+paper_line() {                                  # ID -> line, kind: the paper of this number
+    number "$1" 1 12 || refuse "Not a paper."
+    line=$(printf '%s\n' "$lines" | grep "^$1;")
+    [ -n "$line" ] || refuse "This paper is not there any more."
+    kind=${line#*;}; kind=${kind%%;*}
+}
+paper() {                                       # add | set | del: not while the car moves. seen: the reminder was said
+    part papers
+    [ $# -ge 2 ] || refuse "Not a paper."
+    act=$1; shift
+    [ "$act" = seen ] || { stands; [ $? != 1 ] || refuse "Only while the car stands."; }
+    old=; [ ! -s "$D/papers.txt" ] || old=$(tr -d '\r' <"$D/papers.txt") || refuse "The papers could not be read. Nothing was changed."
+    lines=$(printf '%s\n' "$old" | awk -F';' '!/^#/ && NF == 9 && $1 ~ /^([1-9]|1[0-2])$/ && $2 ~ /^(itp|rca|vignette|other)$/ && !got[$1]++')
+    case $act in
+        add)
+            paper_of "$@"
+            [ "$(printf '%s\n' "$lines" | grep -c .)" -lt 12 ] || refuse "There are twelve papers already."
+            case $kind in itp|rca) ! printf '%s\n' "$lines" | grep -q "^[0-9]*;$kind;" || refuse "There is one already: change that one." ;; esac
+            n=1; while printf '%s\n' "$lines" | grep -q "^$n;"; do n=$((n+1)); done
+            lines="$lines
+$n;$kind;$fields;;" ;;
+        set)
+            num=$1; shift; paper_line "$num"; paper_of "$kind" "$@"
+            lines="$(printf '%s\n' "$lines" | grep -v "^$num;")
+$num;$kind;$fields;;" ;;
+        del)
+            [ $# = 1 ] || refuse "Not a paper."
+            paper_line "$1"; lines=$(printf '%s\n' "$lines" | grep -v "^$1;") ;;
+        seen)
+            [ $# = 3 ] || refuse "Not a step."
+            paper_line "$1"
+            case $2 in -|w30|w23|w16|w9|d[0-7]|x[1-7]|xw[2-9]|xw[1-9][0-9]|xw[1-9][0-9][0-9]) ;; *) refuse "Not a step." ;; esac
+            case $3 in -|k1000|k500|k100) ;; kx*) distance "${3#kx}" || refuse "Not a step." ;; *) refuse "Not a step." ;; esac
+            lines=$(printf '%s\n' "$lines" | awk -F';' -v OFS=';' -v which="$1" -v day="$2" -v way="$3" '$1 == which { if (day != "-") $8 = day; if (way != "-") $9 = way } { print }') ;;
+        *) refuse "Not a paper." ;;
+    esac
+    new=$(printf '%s\n' "$PAPERS"; printf '%s\n' "$lines" | awk -F';' 'NF == 9 { l[$1] = $0 } END { for (i = 1; i <= 12; i++) if (i in l) print l[i] }')
+    put "$D/papers.txt" "$new" || refuse "It could not be saved (no room?)."
+    case $act in add) say "paper added: $kind" ;; set) say "paper changed: $kind" ;; del) say "paper deleted: $kind" ;; seen) answer 1 "Noted." ;; esac
+    answer 1 "$([ "$act" = del ] && echo 'Deleted.' || echo 'Saved.')"
 }
 
 # ---- the mods ----
@@ -405,7 +476,7 @@ case $1 in
         [ "$x" = end ] || refuse "Not understood."
         set -- $words
         case $what in
-            price|record|plug|best|score|design|mod|adjust|before|undo) $what "$@" ;;
+            price|record|plug|best|score|design|mod|adjust|before|undo|paper) $what "$@" ;;
             keep) rm -f "$S/asking" "$T/ask"; flush "$S"; say "change kept"; answer 1 "Kept." ;;
             told) rm -f "$S/news"; flush "$S"; answer 1 "Told." ;;          # the start page has shown what is in it
             *) refuse "Not understood." ;;

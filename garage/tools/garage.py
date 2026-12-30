@@ -50,7 +50,9 @@ RESCUE = '/opt/garage-rescue/rescue.sh'
 HERE_I_AM = 'garage-connected'
 NAC = os.environ.get('NAC_ADDRESS') or '192.168.4.2'             # the board gives the addresses. Each car's key is kept under its own name, the 508's under .2
 FRESH = 14                                                      # days a backup counts as fresh
-DRIVE = {'508': 'hybrid', 'e2008': 'electric'}                  # what drives them, as in car/qml/Car.js. Any other car says it itself, in its garage.conf
+DRIVE = {'508': 'hybrid', '508-pse': 'hybrid', 'e2008': 'electric'}                  # what drives them, as in car/qml/Car.js. Any other car says it itself, in its garage.conf
+OWN = ('508', 'e2008')                                           # the two cars Garage was made in: versions before 2.3 know only them, and their seats are known
+NAMES = {'508': '508 Hybrid', '508-pse': '508 PSE', 'e2008': 'e-2008'}
 KINDS = ('petrol', 'diesel', 'hybrid', 'electric')
 NAME = r'[a-z0-9][a-z0-9-]{0,22}'                               # of a car: a folder on this PC, and a word of garage.conf (24 bytes in reader/garaged.c)
 SISTER = {'electric': ('e2008', '50 kWh battery and 100 kW motor, like the e-208 up to 2023'), 'hybrid': ('508', 'plug-in hybrid with 225 hp and front-wheel drive')}
@@ -160,8 +162,10 @@ def ask(text):
 # ---- what is sent ----
 def settings_file(car, kind=None):
     """CAR/garage.conf; made from the template the first time, and lines that a newer version needs are added. kind: what drives a car that Garage does not know by its name"""
+    kind = kind or ('hybrid' if car == '508-pse' else None)          # an older Garage does not know the name: it needs the drive said, too (the way back)
     f, template = WS/car/'garage.conf', (APP/'car/garage.conf').read_text(encoding='utf-8').replace('\ncar=508\n', f'\ncar={car}\n'+(f'powertrain={kind}\n' if kind else ''))
     if not f.exists():
+        f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(template.encode())
     have, said, more = {x.split('=')[0] for x in f.read_text(encoding='utf-8').splitlines() if x[:1] != '#'}, [], []
     for x in template.splitlines():
@@ -169,6 +173,8 @@ def settings_file(car, kind=None):
         if x[:1] != '#' and '=' in x:
             more += [*said, x] if x.split('=')[0] not in have else []
             said = []
+    if car == '508-pse' and not re.search(r'(?m)^powertrain=', f.read_text(encoding='utf-8')):
+        f.write_bytes(re.sub(r'(?m)^(car=.*)$', r'\1\npowertrain=hybrid', f.read_text(encoding='utf-8'), count=1).encode())
     if any(x != x.rstrip() for x in f.read_text(encoding='utf-8').splitlines()):              # a blank behind on or off: not every reader of this file on the NAC overlooks it
         f.write_bytes(('\n'.join(x.rstrip() for x in f.read_text(encoding='utf-8').splitlines())+'\n').encode())
     if more:
@@ -202,7 +208,7 @@ def version_folder(name=None):
 
 def seats(car):
     """Another car with massage in its front seats (massage=on) gets the second page too, as the 508 does."""
-    return {'massage': True} if car not in DRIVE and setting(car, 'massage') == 'on' else {}
+    return {'massage': True} if car not in OWN and setting(car, 'massage') == 'on' else {}
 
 
 ANCHOR_FIRMWARE = '44.06.44.22'                                 # opened on 30 December 2026 for a 508 PSE: its pages are found by their anchors, not by checksum
@@ -259,7 +265,7 @@ def stock_pages(car, make_pages):
 def package(car, name=None):
     """Everything that goes to the NAC, as a tar archive with a list of checksums in it."""
     files = {}
-    if name and car not in DRIVE and [int(x) for x in name.split('.') if x.isdigit()] < [2, 3]:
+    if name and car not in OWN and [int(x) for x in name.split('.') if x.isdigit()] < [2, 3]:
         stop(f'Garage {name} is from before 2.3, and those versions only know the 508 Hybrid and the e-2008. Nothing was done.')
     base, make_pages = version_folder(name)
     for folder in FOLDERS:
@@ -579,11 +585,11 @@ def data(car, what=''):
     target.mkdir(parents=True, exist_ok=True)
     for name, new in got.items():
         f = target/name
-        old = f.read_bytes() if f.exists() and name.endswith('.csv') else b''
+        old = f.read_bytes() if f.exists() and (name.endswith('.csv') or name == 'papers.txt') else b''
         if len(old) > len(new) or set(rows(old, name))-set(rows(new, name)):
-            kept = target/f'{f.stem}-before-{datetime.date.today()}.csv'           # something that is here is not on the NAC any more: keep both
+            kept = target/f'{f.stem}-before-{datetime.date.today()}{f.suffix}'     # something that is here is not on the NAC any more: keep both
             while kept.exists():
-                kept = kept.with_name(kept.stem+'x.csv')
+                kept = kept.with_name(kept.stem+'x'+f.suffix)
             f.replace(kept)
         f.write_bytes(new)
         count += len(rows(new, name)) if name.startswith('drives-') else 0
@@ -598,15 +604,22 @@ def month_line(month, drives):
 
 def data_back(car, there, folder):
     """Puts drives that are only on this PC on the NAC again. What the NAC has stays, line by line."""
-    here = {f.name: f.read_bytes() for f in folder.glob('*.*') if re.fullmatch(r'drives-20\d\d-\d\d\.csv|(months|prices|best|charges)\.csv|(climate|sign)\.txt', f.name)} if folder.exists() else {}
+    here = {f.name: f.read_bytes() for f in folder.glob('*.*') if re.fullmatch(r'drives-20\d\d-\d\d\.csv|(months|prices|best|charges)\.csv|(climate|sign|papers)\.txt', f.name)} if folder.exists() else {}
     if not here:
         stop(f'There are no drives of the {car} on this PC ({folder}).')
+    upto = there.get('removed.txt', b'').decode('ascii', 'replace').strip()       # months the NAC took away to keep within data_cap_mb
     for f in sorted(folder.glob('*-before-*.csv')):              # what "data" put aside, because the NAC had less by then
         name = f.name.split('-before-')[0]+'.csv'
         if re.fullmatch(r'drives-20\d\d-\d\d\.csv|(months|prices|charges)\.csv', name):
             old, now = f.read_bytes(), here.get(name, b'')
             lines = {**rows(old, name), **rows(now, name)}
             here[name] = ('\n'.join([head_of(now, old)]+[lines[k] for k in sorted(lines)])+'\n').encode()
+    out_of_room = sorted(n for n in here if re.fullmatch(r'drives-20\d\d-\d\d\.csv', n) and re.fullmatch(r'20\d\d-\d\d', upto) and n[7:14] <= upto)
+    for name in out_of_room:
+        del here[name]
+    if out_of_room:
+        print(f'The drives up to {upto} stay on this PC only: the NAC removed them to keep within its room for saved drives. To put them back too, '
+              'choose "no limit" for that room (Settings, then Install), restart the NAC, and do this again.')
     new, added = {}, 0
     for name, text in here.items():
         if name.startswith('drives-') or name in ('months.csv', 'prices.csv', 'charges.csv'):
@@ -624,9 +637,9 @@ def data_back(car, there, folder):
         new['months.csv'] = '\n'.join([head]+[lines[k] for k in sorted(lines)])+'\n'
     new = {n: t.encode() for n, t in new.items() if t.encode() != there.get(n)}
     if not new:
-        print('Everything that is on this PC is on the NAC already.')
+        print('There is nothing else to put back.' if out_of_room else 'Everything that is on this PC is on the NAC already.')
         return
-    ask(f'This puts {added} drives of this PC on the NAC of the {car} again. Everything that is on the NAC stays. The recorder pauses for some seconds.')
+    ask(f'This puts {added} drives{" and your papers" if "papers.txt" in new else ""} of this PC on the NAC of the {car} again. Everything that is on the NAC stays. The recorder pauses for some seconds.')
     files = {**new, 'before': ''.join(f"{hashlib.md5(there[n]).hexdigest() if n in there else 'none'} {n}\n" for n in new).encode()}
     files['files.md5'] = ''.join(f'{hashlib.md5(d).hexdigest()}  {n}\n' for n, d in files.items()).encode()
     out = io.BytesIO()
@@ -654,7 +667,7 @@ def new(car, kind='', screen=''):
         stop(f'.\\garage.cmd {car} new petrol      (or diesel, hybrid, electric; with a 7 inch screen: new petrol 7)')
     if car in DRIVE:
         stop(f'Garage knows the {car} already, no "new" is needed.' if kind == DRIVE[car] else
-             f'"{car}" stands for the {"508 Hybrid" if car == "508" else "e-2008"} here. Take another name for yours: .\\garage.cmd {car.replace("e2008", "2008")}-{kind} new {kind}')
+             f'"{car}" stands for the {NAMES[car]} here. Take another name for yours: .\\garage.cmd {car.replace("e2008", "2008")}-{kind} new {kind}')
     if f.exists():
         stop(f'There is a {car} already: {f}\nWhat drives it stands there in the line powertrain=. Nothing was changed.')
     if folder.exists() and not (folder/'backup').is_dir() and any(folder.iterdir()):

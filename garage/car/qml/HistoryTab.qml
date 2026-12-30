@@ -27,7 +27,7 @@ Item {
         for (var m = 0; m < 12; m++) out.push(all[F.monthKey(year, m)] || F.sum([]))
         return out
     }
-    readonly property var total: F.unknown(F.sum(list))
+    readonly property var total: F.unknown(F.sum(!byYear && !drives.length && all[shown] ? [all[shown]] : list))     // a month whose drives made room: its sums are still there
     // the car's bars end before a drive does: then the kWh are for less than the whole distance, and it is said for how much
     readonly property string part: has.battery && total.used !== undefined && total.covered < 0.97 * total.km ? ", for " + F.fixed(total.covered) + " of " + F.unit(total.km, 0, "km") : ""
     readonly property int places: byYear ? 12 : new Date(year, month + 1, 0).getDate()

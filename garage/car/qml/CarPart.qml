@@ -9,8 +9,9 @@ Car.Image {
     property real at_y
     property real wide
     property real high
+    property bool must: true                       // false: a part that may be missing (the rear motor) does not send all pictures away
     x: at_x * page.u; y: at_y * page.u
     width: wide * page.u; height: high * page.u
     source: page.link(part)
-    onStatusChanged: if (status === Image.Error) page.failed()
+    onStatusChanged: if (status === Image.Error && must) page.failed()
 }

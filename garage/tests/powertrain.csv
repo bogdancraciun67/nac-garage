@@ -3,6 +3,9 @@
 508;;hybrid
 e2008;;electric
 508;hybrid;hybrid
+508-pse;;hybrid
+508-pse;hybrid;hybrid
+508-pse;electric;unknown
 e2008;electric;electric
 ;petrol;petrol
 ;hybrid;hybrid

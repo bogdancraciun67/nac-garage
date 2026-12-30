@@ -5,6 +5,7 @@ import "Format.js" as F
 import "Mods.js" as M
 import "Car.js" as Car
 import "Trips.js" as T
+import "Dates.js" as D
 
 Item {
     id: garage
@@ -26,6 +27,11 @@ Item {
                                       !reader.recorder ? "The drive recorder is not running. If it stays like this, restart the NAC." :
                                       reader.full ? "Drives can't be saved at the moment: no room on the NAC." : ""
     readonly property string won: T.wonNews(reader.live)                                   // a long way of slowing down: what came back
+    property var papers: []                       // the owner's papers, DATA/papers.txt (Dates.js): read at the start and after every change
+    property var day: new Date()                  // for the days a paper still has: looked at again every minute
+    property int renew: 0                         // "Renewed" on a reminder: the page Papers opens this one, filled in
+    readonly property var odo: reader.live.odo    // km, for the reminders by distance
+    readonly property var dueNow: part("papers") && reader.news >= 2 && !(reader.live.speed > 0) ? D.due(papers, day, odo) : []      // never while the car moves
     property bool noted: false                    // "Plug me in" was read
     readonly property bool asks: reader.live.remind !== undefined
     readonly property bool plug: asks && !noted
@@ -42,6 +48,7 @@ Item {
             garage.conf = c
             garage.read = true
             readPrices()
+            if (garage.part("papers")) readPapers()
             begin()
         })
         readMods()
@@ -50,6 +57,22 @@ Item {
     }
     function readMods() { reader.json("/tmp/garage/mods.json", function(x) { if (x) garage.mods = x }) }
     function readPrices() { reader.read("/opt/garage/data/prices.csv", function(text) { garage.prices = F.prices(text, garage.conf) }) }
+    function readPapers() { reader.read("/opt/garage/data/papers.txt", function(text) { garage.papers = D.read(text) }) }
+    // A reminder was seen: here at once, then in the file, one wish after the other (only one can be under way).
+    function seenPapers(items) {
+        var steps = {}, words = []
+        items.forEach(function(x) { steps[x.paper.id] = x; words.push("paper seen " + x.paper.id + " " + (x.date || "-") + " " + (x.km || "-")) })
+        papers = papers.map(function(p) {
+            var x = steps[p.id], c = {}
+            if (!x) return p
+            for (var k in p) c[k] = p[k]
+            if (x.date) c.seen = x.date
+            if (x.km) c.seenKm = x.km
+            return c
+        })
+        function send(i) { if (i < words.length) reader.ask(words[i], 10, function() { send(i + 1) }) }
+        send(0)
+    }
 
     // The car's own massage screen: leave a mark, then open the car's Amplify page, which reads it and goes on to that screen.
     function massage(seat) {
@@ -89,6 +112,7 @@ Item {
         reader.write("/tmp/garage/broken", page + "\n")
     }
 
+    Timer { interval: 60000; repeat: true; running: garage.shown; triggeredOnStart: true; onTriggered: garage.day = new Date() }
     // Two minutes behind another screen: close, so that nothing of Garage stays in memory.
     Timer { interval: 120000; running: !garage.shown; onTriggered: garage.closeRequested() }
     Loader { id: nac; source: "Nac.qml" }
@@ -141,6 +165,12 @@ Item {
                 width: grid.w; height: grid.h; icon: "bolt"; text: "12 V & alerts"; onTapped: garage.open("Health")
                 property var volt: F.value(reader.car, 399)
                 value: volt === undefined ? "" : F.unit(volt, 1, "V")
+            }
+            Tile {
+                visible: garage.part("papers")
+                width: grid.w; height: grid.h; icon: "papers"; text: "Papers"; onTapped: garage.open("Papers")
+                readonly property var soon: D.next(garage.papers, garage.day, garage.odo)
+                value: soon.text; warn: soon.orange
             }
             Tile {
                 width: grid.w; height: grid.h; icon: "mods"; text: "Mods"; onTapped: garage.open("Mods")
@@ -212,7 +242,7 @@ Item {
     }
     Connections { target: sub.item; ignoreUnknownSignals: true; onBack: sub.source = "" }
     // in the header, over whichever page is open: the battery, and what there is to say
-    readonly property real taken: battery.visible ? battery.width + ScreenInfo.dpiPx(24) : 0
+    readonly property real taken: (battery.visible ? battery.width + ScreenInfo.dpiPx(24) : 0) + (chill.visible ? chill.width + ScreenInfo.dpiPx(24) : 0)
     Level {
         id: battery
         objectName: "battery level"
@@ -221,6 +251,14 @@ Item {
         visible: garage.read && garage.has.battery && garage.design_ === "" && !(sub.item && sub.item.level === true)
         live: reader.live
         range: F.value(reader.car, 346)
+    }
+    Cold {                                        // the engine is still cold: beside the battery, or alone in a car without one
+        id: chill
+        objectName: "engine cold"
+        anchors { right: battery.visible ? battery.left : parent.right; rightMargin: battery.visible ? ScreenInfo.dpiPx(24) : Style.ambiance.global_margin_4 }
+        y: Math.round((Style.ambiance.fcb_header_height - height) / 2)
+        visible: on && garage.read && garage.design_ === "" && !(sub.item && sub.item.cold === true)
+        live: reader.live
     }
     Text1 {
         anchors { right: parent.right; rightMargin: Style.ambiance.global_margin_4 + garage.taken }
@@ -236,8 +274,23 @@ Item {
         text: garage.warning ? garage.warning : garage.won ? "Won back in one go: " + garage.won : ""
         visible: text !== "" && garage.design_ === ""
     }
+    Sheet {                                       // what is due of the papers, once for each step (Dates.js). After "Keep this change?" and the news, over any page and design
+        id: remind
+        visible: garage.dueNow.length > 0 && !garage.question.length && garage.news === null && !(sub.item && (sub.item.papers === true || sub.item.playing === true))
+        anchors.topMargin: Style.ambiance.fcb_header_height
+        title: "Reminder"
+        text: garage.dueNow.slice(0, 5).map(function(x) { return D.sentence(x, garage.day, garage.odo) }).join("\n") + (garage.dueNow.length > 5 ? "\n\u2026 and " + (garage.dueNow.length - 5) + " more" : "")
+        buttons: garage.dueNow.length !== 1 ? ["OK", "Show"] : ["OK", garage.dueNow[0].paper.kind === "other" ? "Done" : "Renewed"]
+        onChosen: {
+            var items = garage.dueNow
+            garage.seenPapers(items)
+            if (number === 0) return
+            if (items.length === 1) garage.renew = items[0].paper.id
+            garage.open("Papers")
+        }
+    }
     Sheet {                                       // switched off with less in the battery than the owner's limit, and no cable in: the recorder decides it (reader/moments.h)
-        visible: garage.plug && garage.design_ === ""
+        visible: garage.plug && garage.design_ === "" && !remind.visible
         anchors.topMargin: Style.ambiance.fcb_header_height
         title: "Plug me in"
         text: "Battery " + F.unit(reader.live.soc, 0, "%") + (F.value(reader.car, 346) === undefined ? "" : ", enough for " + F.unit(F.value(reader.car, 346), 0, "km")) + ".\nYou get this below " + reader.live.remind + " %, see Settings."

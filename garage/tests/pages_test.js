@@ -71,6 +71,13 @@ ok("a sister car takes over what was worked out, not the pictures and seats", [[
     [[true, true, false, 0.45, 0, false], [false, false, true, 0.1, 0, false], [false, false, false, 0, 0, false], [false, false, false, 0, 0, false]])
 ok("massage in another car: only if it is said", ["on", "off", undefined].map(x => Car.of({car: "3008", powertrain: "diesel", massage: x}).massage), [true, false, false])
 ok("another hybrid: no massage, no pictures of this car", [has({powertrain: "hybrid"}), Car.of({powertrain: "hybrid"}).carline], ["known engine battery both", 0])
+// the 508 PSE: a car of its own, with a second motor at the back and nothing measured in it
+const pse = Car.of({car: "508-pse", powertrain: "hybrid", massage: "on"}), other = Car.of({car: "3008", powertrain: "hybrid", rear: "on"})
+ok("the PSE", [pse.name, pse.rear, pse.massage, pse.carline, pse.byNumber, pse.scale, pse.mass, pse.percent], ["508 PSE", true, true, 35, true, null, 0, 0])
+ok("the pictures by number only for the PSE", [Car.of({car: "508"}).byNumber, Car.of({car: "e2008"}).byNumber, Car.of({car: "3008", powertrain: "hybrid"}).byNumber], [false, false, false])
+ok("rear motor: another hybrid with rear=on, not the 508, not an electric one", [other.rear, Car.of({car: "508", rear: "on"}).rear, Car.of({car: "e2008", rear: "on"}).rear, Car.of({car: "3008", powertrain: "petrol", rear: "on"}).rear], [true, false, false, false])
+ok("no massage for the PSE unless said", Car.of({car: "508-pse"}).massage, false)
+ok("either motor drives", [F.motoring({motor: 0, motor2: 1}), F.motoring({motor: 1}), F.motoring({motor: 2, motor2: 2}), F.motorSaid({motor2: 0}), F.motorSaid({})], [true, true, false, true, false])
 ok("nobody knows: nothing at all, also not the 508's massage", [has({car: "508", powertrain: "electric"}), has({}), Car.NOTHING.name], ["", "", "Car not known"])
 // no page may decide it by itself again. (Mods.js and its list ask for the car's name because of the camera mod: equipment, not powertrain.)
 const own = fs.readdirSync(qml).filter(f => /\.(qml|js)$/.test(f) && !["Car.js", "Fields.js", "Mods.js", "ModsList.qml"].includes(f)).filter(f => /e2008|"508"|conf\.car\b|powertrain/.test(fs.readFileSync(path.join(qml, f), "utf8").replace(/live\.powertrain/g, "")))          // live.powertrain: what the recorder has decided, by the same rule
@@ -240,6 +247,7 @@ ok("its own guard switched it off", M.note(mod("06", "on", "on", {tripped: 1}), 
 const off28 = mod("28", "on", "off", {tripped: 1, why: "2 crashes in one run"})
 ok("28 says why, and how it gets a new try", [M.note(off28, "508", all), M.warning(off28)], ["Switched itself off: 2 crashes in one run", "It switched itself off: 2 crashes in one run. Switched off and on again it gets a new try."])
 ok("the others as before", [M.warning(mod("09", "on", "on", {tripped: 1})), M.warning(mod("09", "on"))], ["It stepped aside by itself: something did not work. More about it on the laptop.", ""])
+ok("the PSE: no camera mod is offered", [M.note(all[7], "508-pse", all), M.note(all[10], "508-pse", all)], ["Not for this car", "Not for this car"])
 ok("only with the laptop", ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "28", "29"].filter(M.switchable), ["01", "03", "05", "06", "08", "09", "10", "28", "29"])
 ok("the question", M.asked("mod 05 on\nconfig 06\n\n"), ["\u201cSmoother screen and touch\u201d is off.", "\u201cPhone map in the cluster\u201d has new settings."])
 ok("the question: rubbish", M.asked("mod 99 on\nhello\n"), [])
