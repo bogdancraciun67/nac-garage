@@ -205,13 +205,26 @@ def seats(car):
     return {'massage': True} if car not in DRIVE and setting(car, 'massage') == 'on' else {}
 
 
+ANCHOR_FIRMWARE = '44.06.44.22'                                 # opened on 30 December 2026 for a 508 PSE: its pages are found by their anchors, not by checksum
+
+
+def firmware_of(car):
+    """The firmware the NAC says it has ('' if it says nothing)."""
+    code, out = ssh(car, right_nac(car)+"sed -n 's/^BUILD_ID=//p' /etc/os-release")
+    told(car, code, b'')
+    return re.sub(r'[^0-9.]', '', (out.decode('utf-8', 'replace').split('NAC_SOC_SYS_')+[''])[1].split('_')[0])
+
+
 def stock_pages(car, make_pages):
-    """The NAC's own two pages: from this PC if they were fetched before, else from the NAC."""
-    kept, need, old = WS/car/'stock-pages', [], {}
+    """The NAC's own two pages: from this PC if they were fetched before, else from the NAC. Returns ({file name: bytes}, by_anchor)."""
+    kept, need, old, anchor = WS/car/'stock-pages', [], {}, False
     for md5, place, *_ in make_pages.pages_of(car, **seats(car)):
         f = kept/place.rsplit('/', 1)[1]
+        g = kept/ANCHOR_FIRMWARE/f.name
         if f.exists() and hashlib.md5(f.read_bytes()).hexdigest() == md5:
             old[f.name] = f.read_bytes()
+        elif g.exists() and b'GARAGE' not in g.read_bytes() and hasattr(make_pages, 'PAGES') and 'by_anchor' in make_pages.make.__code__.co_varnames:
+            old[f.name], anchor = g.read_bytes(), True
         else:
             need.append((md5, place, f))
     if need:
@@ -224,14 +237,23 @@ def stock_pages(car, make_pages):
                 got = {m.name.lstrip('./'): tar.extractfile(m).read() for m in tar if m.isfile()}
         except tarfile.TarError:
             stop('The NAC did not send its pages. Nothing was changed.')
+        odd = [f for md5, place, f in need if hashlib.md5(got.get(place, b'')).hexdigest() != md5]
+        by_anchor = bool(odd) and 'by_anchor' in make_pages.make.__code__.co_varnames and firmware_of(car) == ANCHOR_FIRMWARE
         for md5, place, f in need:
             if hashlib.md5(got.get(place, b'')).hexdigest() != md5:
-                stop(f'{f.name} on this NAC is not the stock page of firmware 44.07.33.32 (another mod, another version, or Garage is\n'
-                     'on already). Nothing was changed.')
-            kept.mkdir(parents=True, exist_ok=True)
+                if not by_anchor or not got.get(place):
+                    stop(f'{f.name} on this NAC is not the stock page of firmware 44.07.33.32 (another mod, another version, or Garage is\n'
+                         f'on already), and the NAC does not say it has firmware {ANCHOR_FIRMWARE}. Nothing was changed.')
+                if b'GARAGE' in got[place]:
+                    stop(f'{f.name} on this NAC has Garage lines in it already (or another mod). Nothing was changed.')
+                f = kept/ANCHOR_FIRMWARE/f.name
+                anchor = True
+            f.parent.mkdir(parents=True, exist_ok=True)
             f.write_bytes(got[place])
             old[f.name] = got[place]
-    return old
+        if anchor:
+            print(f'Firmware {ANCHOR_FIRMWARE}: its pages are not known by checksum. Garage looks for its places in them and only adds lines.')
+    return old, anchor
 
 
 def package(car, name=None):
@@ -247,7 +269,8 @@ def package(car, name=None):
                 data = data.replace(b'\r\n', b'\n')
             files[f'{folder}/{f.name}'] = data
     tile = {} if name == '1.0' else {'tile': setting(car, 'tile')}
-    pages, listing, said = make_pages.make(stock_pages(car, make_pages), car, int(os.environ.get('GARAGE_TEST_MARK', 10000)), **tile, **seats(car))
+    old, by_anchor = stock_pages(car, make_pages)
+    pages, listing, said = make_pages.make(old, car, int(os.environ.get('GARAGE_TEST_MARK', 10000)), **tile, **seats(car), **({'by_anchor': True} if by_anchor else {}))
     print(('The page: ' if len(pages) == 1 else 'The two pages: ')+'; '.join(said))
     files.update({f'pages/{n}': d for n, d in pages.items()})
     files['pages/pages.txt'] = listing.encode('ascii')
@@ -645,7 +668,7 @@ def new(car, kind='', screen=''):
         like, words = SISTER[kind]
         print(f'If it has the same drive as the {like} ({words}), write like={like} there:\nthen the ' + ('kW, the range by road and the charging times' if kind == 'electric' else 'kW') + ' that were worked out for that one are shown for yours too.')
     print(('Next:' if backups(car) else f'Next comes the backup, over the board\'s Wi-Fi: {PROBE} {car} backup\nThen:')+f' .\\garage.cmd {car} try')
-    print('Only NAC Wave 4 with firmware 44.07.33.32: on any other the installer stops and changes nothing.')
+    print('Only NAC Wave 4 with firmware 44.07.33.32 or 44.06.44.22: on any other the installer stops and changes nothing.')
 
 
 def main():

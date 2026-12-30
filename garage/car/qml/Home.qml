@@ -149,6 +149,7 @@ Item {
             Tile { width: grid.w; height: grid.h; visible: garage.part("designs") && garage.has.known; icon: "designs"; text: "Designs"; value: garage.first && garage.first !== "live" ? garage.first.charAt(0).toUpperCase() + garage.first.slice(1) : ""; onTapped: garage.open("Designs") }
             Tile { width: grid.w; height: grid.h; visible: garage.has.massage; icon: "seat_left"; text: "Massage"; value: "driver"; onTapped: garage.massage("driver") }
             Tile { width: grid.w; height: grid.h; visible: garage.has.massage; icon: "seat_right"; text: "Massage"; value: "passenger"; onTapped: garage.massage("passenger") }
+            Tile { width: grid.w; height: grid.h; icon: "garage"; text: "About"; onTapped: garage.open("About") }
             Tile { width: grid.w; height: grid.h; visible: garage.part("settings"); icon: "settings"; text: "Settings"; onTapped: garage.open("Settings") }
             Tile { width: grid.w; height: grid.h; visible: garage.part("sport"); icon: "sport"; text: "Sport"; onTapped: garage.open("Sport") }
             Tile { width: grid.w; height: grid.h; visible: garage.part("break"); icon: "break"; text: "Break"; onTapped: garage.open("Break") }

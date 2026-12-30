@@ -343,7 +343,7 @@ class Window:
             self.text(self.body, more, 18, DIM, pady=(0, self.px(18)))
 
     def page_car(self):
-        self.title('Which car is it?', f'Garage is for the NAC Wave 4 screen with firmware {"44.07.33.32"}. On any other it stops and changes nothing.')
+        self.title('Which car is it?', f'Garage is for the NAC Wave 4 screen with firmware 44.07.33.32 or 44.06.44.22. On any other it stops and changes nothing.')
         for name, words in cars():
             self.button(self.body, words, lambda n=name: self.choose(n), big=False).configure(font=self.font(20), width=26, anchor='w', bg=BLUE if name == self.car else CARD)
         self.button(self.body, 'Another car \u2026', self.another, big=False)

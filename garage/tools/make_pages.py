@@ -4,7 +4,7 @@
                                vehicle = last tile of Vehicle Apps (as it comes), connectivity = last tile of Connectivity
   MULTIDRIVE_0017SkinLogic.qml i-Cockpit Amplify: goes on to the car's own massage screen if a Garage tile asked for it
 
-Only lines are added, nothing of Peugeot's is changed or removed. Any other stock file than the one of firmware 44.07.33.32 is
+Only lines are added, nothing of Peugeot's is changed or removed. Any other stock file than the one of firmware 44.07.33.32 is (except with by_anchor, for 44.06.44.22)
 refused (checksum). The project itself holds no Peugeot file: the pages are made on the PC from the files of the same NAC.
 OUT-FOLDER also gets pages.txt, one line per page, for the start script:
 "<md5 stock> <md5 changed> <place> <file> <program> <unit>". Only the 508, or a car with massage=on, gets the Amplify page: the others have no massage seats.
@@ -108,15 +108,20 @@ def pages_of(car, massage=False):
     return PAGES if car == '508' or massage else PAGES[:1]
 
 
-def make(old, car='508', valid=10000, tile='vehicle', massage=False):
-    """old = {file name: bytes of the NAC's own page}. Returns ({file name: bytes}, text of pages.txt, [what was added])."""
+def make(old, car='508', valid=10000, tile='vehicle', massage=False, by_anchor=False):
+    """old = {file name: bytes of the NAC's own page}. Returns ({file name: bytes}, text of pages.txt, [what was added]).
+    by_anchor: for a firmware whose pages are not known by their checksum (44.06.44.22). Then the page is taken if it has none of Garage's
+    lines yet and every place where a line goes is found exactly once (add() stops otherwise); lines are still only added, never removed."""
     made, lines, said = {}, [], []
     tile = tile or 'vehicle'
     if tile not in LAST_TILE:
         raise SystemExit(f'tile={tile}: it can be vehicle or connectivity, nothing written')
     for md5, place, change, program, unit in pages_of(car, massage):
         name = place.rsplit('/', 1)[1]
-        if hashlib.md5(old[name]).hexdigest() != md5:
+        if by_anchor:
+            if b'GARAGE' in old[name]:
+                raise SystemExit(f'{name}: has Garage lines in it already, nothing written')
+        elif hashlib.md5(old[name]).hexdigest() != md5:
             raise SystemExit(f'{name}: not the file of firmware 44.07.33.32, nothing written')
         end = '\r\n' if b'\r\n' in old[name] else '\n'
         text = old[name].decode('utf-8').replace('\r\n', '\n')
@@ -126,7 +131,7 @@ def make(old, car='508', valid=10000, tile='vehicle', massage=False):
         if gone:
             raise SystemExit(f'{name}: {gone} lines would be removed, nothing written')
         made[name] = new.replace('\n', end).encode('utf-8')
-        lines.append(f'{md5} {hashlib.md5(made[name]).hexdigest()} {place} {name} {program} {unit}\n')
+        lines.append(f'{hashlib.md5(old[name]).hexdigest()} {hashlib.md5(made[name]).hexdigest()} {place} {name} {program} {unit}\n')
         said.append(f"{name}: {sum(x[0] == '+' for x in diff)} lines added, 0 removed")
     return made, ''.join(lines), said
 

@@ -1,9 +1,10 @@
-# Garage 2.4
+# Garage 2.5
 
 **An app of its own on the Peugeot NAC Wave 4 screen, in the car's own look.** It shows what the car knows but keeps to itself: energy or fuel used, range, every drive and what it cost, the 12 V battery, temperatures, sprint times. It also switches and adjusts your [nac_unchained](https://github.com/Omelnyk55/nac_unchained) mods from the driver's seat.
 
 - Made for the **508 Hybrid** and the **e-2008**. Since 2.3 also for **petrol, diesel and other hybrid or electric cars** with the same head unit.
-- **New in 2.4: an installer with buttons.** One window that goes with you step by step, [see it here](#step-5-garage).
+- **New in 2.5: firmware 44.06.44.22 is opened, and an About page.** The installer now also takes NAC Wave 4 with firmware 44.06.44.22 (found by the places in its two pages, not by checksum; lines are only added). **Not tried in a car with that firmware yet**: the first owner of a 508 PSE will be the test. The new *About* tile shows the version, the maker and the licence.
+- **Since 2.4: an installer with buttons.** One window that goes with you step by step, [see it here](#step-5-garage).
 - **Ten designs** for the whole screen, from a 1984 GTI to a road book, and **five games** for while you charge.
 - One more tile under **Applications › Vehicle Apps**. No coding.
 - It sends nothing to the car. It reads the messages that the head unit receives anyway, and after a start it asks the head unit once for the last values it knows, such as the battery's %.
@@ -12,7 +13,7 @@
 ![The start page of Garage](pictures/start.png)
 
 > [!WARNING]
-> Only for **NAC Wave 4 with firmware 44.07.33.32**. On any other firmware the installer stops and changes nothing.
+> Only for **NAC Wave 4 with firmware 44.07.33.32 or 44.06.44.22** (44.06.44.22 from 2.5, not yet tried in a car). On any other firmware the installer stops and changes nothing.
 > It has run in two cars: a **508 Hybrid** and an **e-2008**. In [any other car](#another-car-208-308-3008-5008-) you are the first to try it.
 > You need root access to your head unit. You do this at your own risk, there is no warranty. This project has nothing to do with Peugeot or Stellantis.
 
@@ -20,11 +21,11 @@
 
 | Car | In the car | On the PC only |
 |---|---|---|
-| **508 Hybrid** (2020, 10-inch screen, VisioPark 2) | since 27 December 2026: Garage **1.8**, nac_unchained `243e08b` 01, 03, 05, 06 and 09, mod 28 | 1.9 to 2.4 |
-| **e-2008** (2021, VisioPark 1) | since 29 December 2026: Garage **2.2** with all its parts on, before it 2.0 since 28 December; nac_unchained 2.0 with 01, 03, 05, 06 and 08 | driving with 2.2, all of 2.3 and 2.4 |
-| **Any other car** | no | 2.3 and 2.4, petrol and diesel with a recorded drive of the 508 on its petrol engine |
+| **508 Hybrid** (2020, 10-inch screen, VisioPark 2) | since 27 December 2026: Garage **1.8**, nac_unchained `243e08b` 01, 03, 05, 06 and 09, mod 28 | 1.9 to 2.5 |
+| **e-2008** (2021, VisioPark 1) | since 29 December 2026: Garage **2.2** with all its parts on, before it 2.0 since 28 December; nac_unchained 2.0 with 01, 03, 05, 06 and 08 | **2.4 since 30 December 2026** (Break and Hills on, tested by the owner), 2.5 |
+| **Any other car** | no | 2.3 to 2.5, petrol and diesel with a recorded drive of the 508 on its petrol engine |
 
-**2.4 is the newest and hasn't run in a car yet,** only in an emulated head unit with the original software. If you prefer a version that has: `.\garage.cmd e2008 install 2.2` for the e-2008 (installed and looked at with the car parked, the first drive is still to come), `.\garage.cmd 508 install 1.8` for the 508. For the 508's exact mods take nac_unchained at commit `243e08b` ([ZIP](https://github.com/Omelnyk55/nac_unchained/archive/243e08b.zip)).
+**2.5 is the newest and hasn't run in a car yet,** only in an emulated head unit with the original software (2.4 has run in the e-2008). If you prefer a version that has: `.\garage.cmd e2008 install 2.2` for the e-2008 (installed and looked at with the car parked, the first drive is still to come), `.\garage.cmd 508 install 1.8` for the 508. For the 508's exact mods take nac_unchained at commit `243e08b` ([ZIP](https://github.com/Omelnyk55/nac_unchained/archive/243e08b.zip)).
 
 ### What the e-2008 showed
 
@@ -44,7 +45,8 @@ With 2.2 in the parked car, the head unit answered the question for the last kno
 
 | Version | Date | What is new | In a car |
 |---|---|---|---|
-| **2.4** | 30 December 2026 | an installer with buttons, five games for while the car stands, the month in review, hills (metres up and down), the Navi key of nac_unchained 2.1 | not yet |
+| **2.5** | 30 December 2026 | firmware 44.06.44.22 opened (not tried in a car), an About page | not yet |
+| **2.4** | 30 December 2026 | an installer with buttons, five games for while the car stands, the month in review, hills (metres up and down), the Navi key of nac_unchained 2.1 | e-2008, tested by the owner |
 | **2.3** | 29 December 2026 | the installer takes any car with this NAC, pages for petrol and diesel cars, nine more designs | not yet |
 | **2.2** | 29 December 2026 | what speed costs ("110 instead of 120 km/h: ≈ 14 km more"), the battery over the months, your regular drives, the 508's kWh during the whole drive | e-2008, parked so far |
 | **2.1** | 29 December 2026 | page *Live*, battery % on every page, kW and kWh for the e-2008, range on each kind of road, how fast it could charge, Horizon over the whole width | as part of 2.2 |
@@ -232,7 +234,7 @@ nac_unchained's author warns against mixing mods of different authors, and is ri
 
 - A Windows PC with [Python 3](https://www.python.org/downloads/). Windows brings `ssh` and `scp` itself.
 - An ESP32-S3 board and a USB **data** cable, for step 1.
-- Check the firmware on the NAC's system information page: it must say **44.07.33.32**.
+- Check the firmware on the NAC's system information page: it must say **44.07.33.32** or **44.06.44.22** (the second one from 2.5).
 - Park outdoors, select P, put the parking brake on, switch to READY. Unplug the phone from the NAC.
 - **Do one step per day** and drive a little in between. If something goes wrong, you know what it was.
 
@@ -307,7 +309,7 @@ cd garage
 .\garage.cmd 508 rescue on
 ```
 
-`install` takes 2.4. For a version that has already run in a car, add its number (see [Tested on](#tested-on)).
+`install` takes 2.5. For a version that has already run in a car, add its number (see [Tested on](#tested-on)).
 
 Restart the NAC. This is a **trial start**: look at **Applications › Vehicle Apps › Garage** and leave the NAC on for at least two minutes. If you like it:
 
@@ -405,7 +407,7 @@ Open an [issue](../../issues) with your car, the firmware, the output of `.\gara
 | `garage/tests` | tests without a car: `node pages_test.js`, `node trips_test.js`, `node games_test.js`, `python -X utf8 window_test.py`, `python -X utf8 laptop_test.py`, `python -X utf8 laptop_run_test.py`, `bash rescue_test.sh`. `window_test.py` and the last two need Git for Windows |
 | `vp2-camera` | mod 28 |
 
-There is no file of Peugeot's in this repository. Your PC makes the changed page from your own NAC's files, and only if their checksums are those of firmware 44.07.33.32.
+There is no file of Peugeot's in this repository. Your PC makes the changed page from your own NAC's files, and only if their checksums are those of firmware 44.07.33.32; on 44.06.44.22 (from 2.5) by the places in them, and only lines are added.
 
 ## Credits
 
