@@ -50,9 +50,9 @@ RESCUE = '/opt/garage-rescue/rescue.sh'
 HERE_I_AM = 'garage-connected'
 NAC = os.environ.get('NAC_ADDRESS') or '192.168.4.2'             # the board gives the addresses. Each car's key is kept under its own name, the 508's under .2
 FRESH = 14                                                      # days a backup counts as fresh
-DRIVE = {'508': 'hybrid', '508-pse': 'hybrid', 'e2008': 'electric'}                  # what drives them, as in car/qml/Car.js. Any other car says it itself, in its garage.conf
+DRIVE = {'508': 'hybrid', '508-pse': 'hybrid', '508-diesel': 'diesel', 'e2008': 'electric'}                  # what drives them, as in car/qml/Car.js. Any other car says it itself, in its garage.conf
 OWN = ('508', 'e2008')                                           # the two cars Garage was made in: versions before 2.3 know only them, and their seats are known
-NAMES = {'508': '508 Hybrid', '508-pse': '508 PSE', 'e2008': 'e-2008'}
+NAMES = {'508': '508 Hybrid', '508-pse': '508 PSE', '508-diesel': '508 Diesel', 'e2008': 'e-2008'}
 KINDS = ('petrol', 'diesel', 'hybrid', 'electric')
 NAME = r'[a-z0-9][a-z0-9-]{0,22}'                               # of a car: a folder on this PC, and a word of garage.conf (24 bytes in reader/garaged.c)
 SISTER = {'electric': ('e2008', '50 kWh battery and 100 kW motor, like the e-208 up to 2023'), 'hybrid': ('508', 'plug-in hybrid with 225 hp and front-wheel drive')}
@@ -162,7 +162,7 @@ def ask(text):
 # ---- what is sent ----
 def settings_file(car, kind=None):
     """CAR/garage.conf; made from the template the first time, and lines that a newer version needs are added. kind: what drives a car that Garage does not know by its name"""
-    kind = kind or ('hybrid' if car == '508-pse' else None)          # an older Garage does not know the name: it needs the drive said, too (the way back)
+    kind = kind or {'508-pse': 'hybrid', '508-diesel': 'diesel'}.get(car)          # an older Garage does not know these names: it needs the drive said, too (the way back)
     f, template = WS/car/'garage.conf', (APP/'car/garage.conf').read_text(encoding='utf-8').replace('\ncar=508\n', f'\ncar={car}\n'+(f'powertrain={kind}\n' if kind else ''))
     if not f.exists():
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -173,8 +173,8 @@ def settings_file(car, kind=None):
         if x[:1] != '#' and '=' in x:
             more += [*said, x] if x.split('=')[0] not in have else []
             said = []
-    if car == '508-pse' and not re.search(r'(?m)^powertrain=', f.read_text(encoding='utf-8')):
-        f.write_bytes(re.sub(r'(?m)^(car=.*)$', r'\1\npowertrain=hybrid', f.read_text(encoding='utf-8'), count=1).encode())
+    if car in ('508-pse', '508-diesel') and not re.search(r'(?m)^powertrain=', f.read_text(encoding='utf-8')):
+        f.write_bytes(re.sub(r'(?m)^(car=.*)$', r'\1\npowertrain='+DRIVE[car], f.read_text(encoding='utf-8'), count=1).encode())
     if any(x != x.rstrip() for x in f.read_text(encoding='utf-8').splitlines()):              # a blank behind on or off: not every reader of this file on the NAC overlooks it
         f.write_bytes(('\n'.join(x.rstrip() for x in f.read_text(encoding='utf-8').splitlines())+'\n').encode())
     if more:

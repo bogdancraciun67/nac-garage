@@ -159,6 +159,10 @@ function hill(d, mass) {                          // {up, down, rise: metres, kw
 function hillText(h) { return fixed(h.up) + " m up \u00b7 " + fixed(h.down) + " m down" }
 function flatText(h, d) { return h && h.flat !== undefined && Math.abs(h.flat - per100(d)) >= 0.3 ? "\u2248 " + fixed(h.flat, 1) + " on the flat, without the climb" : "" }
 
+// petrol and diesel, reader/engine.h: metres rolled with the foot off and no fuel; time and litres standing with the engine running
+function coastText(d) { return d.coastm === undefined ? NONE : unit(d.coastm / 1000, 1, "km") + (d.km > 1 ? " \u00b7 " + unit(Math.min(100, d.coastm / d.km / 10), 0, "%") : "") }
+function idleText(d) { return d.idle === undefined ? NONE : time(d.idle) + " \u00b7 " + unit(d.idleml / 1000, 2, "l") }
+
 // the reader's files: drives-YYYY-MM.csv and months.csv
 var DRIVE = ["start", "secs", "moving", "km", "used", "back", "byengine", "litres", "enginesecs", "ekm", "starts", "cold", "soc0", "soc1",
              "temp", "max", "min", "share", "barkm", "barused", "barback", "modes", "column", "cused", "cback", "cbyengine", "cml", "gauge", "cgauge",
@@ -185,6 +189,7 @@ function drives(text, wantColumns) {              // newest first
             d.climb = Number(w[44]); d.fall = Number(w[45]); d.rise = Number(w[46]); d.highkm = Number(w[47])
             if (wantColumns && w[48]) d.high = w[48].split(",").map(function(x) { return x === "" || isNaN(x) ? null : Number(x) })
         }
+        if (w.length > 51) { d.coastm = Number(w[49]); d.idle = Number(w[50]); d.idleml = Number(w[51]) }                     // petrol and diesel since 2.7
         if (!d.from) d.used = d.back = d.byengine = undefined                                // neither its power nor its bars
         if (!d.litres && d.enginesecs > 60) d.litres = undefined                             // the engine ran, and drank nothing?
         all.push(d)

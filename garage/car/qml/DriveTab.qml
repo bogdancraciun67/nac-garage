@@ -176,7 +176,7 @@ Item {
     Rows {
         x: parent.width * 0.5 + 20 * u; width: parent.width - x - 40 * u; height: parent.height
         size: 38 * u
-        places: 5 + (tab.cost ? 1 : 0) + (tab.hill ? 1 : 0)
+        places: Math.max(5 + (tab.cost ? 1 : 0) + (tab.hill ? 1 : 0), rows.length)
         rows: !tab.known ? [] : (tab.hybrid ? [
             ["Drive", F.unit(tab.d.km, 1, "km") + " \u00b7 " + F.time(tab.d.secs)],
             ["Electric", F.unit(F.electric(tab.d), 0, "%") + " \u00b7 " + F.unit(tab.d.ekm, 1, "km")],
@@ -193,7 +193,9 @@ Item {
             ["Drive", F.unit(tab.d.km, 1, "km") + " \u00b7 " + F.time(tab.d.secs)],
             ["Average speed", tab.d.moving > 60 ? F.unit(tab.d.km * 3600 / tab.d.moving, 0, "km/h") : F.NONE],
             ["Engine", (tab.d.starts || 0) + (tab.d.starts === 1 ? " start" : " starts") + " \u00b7 " + (tab.d.cold || 0) + " cold"],
-            ["Engine on", F.time(tab.d.enginesecs)]
+            ["Engine on", F.time(tab.d.enginesecs)],
+            tab.has.fuelOnly && tab.d.coastm !== undefined ? ["Rolled without fuel", F.coastText(tab.d)] : null,
+            tab.has.fuelOnly && tab.d.idle !== undefined ? ["Stood, engine on", F.idleText(tab.d)] : null
         ]).filter(function(line) { return line }).concat(tab.hill ? [["Hills", F.hillText(tab.hill)]] : []).concat(tab.cost ? [["Cost, about", tab.cost]] : [])
     }
 }

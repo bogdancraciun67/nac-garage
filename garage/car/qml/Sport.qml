@@ -97,7 +97,7 @@ Page {
                 text: page.on ? F.fixed(page.s.speed) : F.NONE
             }
             Text1 { x: 266 * u; anchors.baseline: speed.baseline; size: 38 * u; color: Style.ambiance.color_info; text: "km/h" }
-            Cold { y: 160 * u; size: 22 * u; live: page.s; visible: !!page.s.cold }      // reader/cold.h: also while the engine is off, full pedal starts it
+            Cold { y: 160 * u; size: 22 * u; live: page.s; visible: !!page.s.cold || !!page.s.turbo }      // reader/cold.h: also while the engine is off, full pedal starts it
             Text1 {
                 id: word
                 x: parent.end - width; y: 17 * u; size: 28 * u

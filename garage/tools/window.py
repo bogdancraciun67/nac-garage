@@ -30,8 +30,8 @@ WIFI = 'OPEN-MY-NAC'
 PROMPT = 'Type yes to go on: '                                   # garage.py, ask()
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 GUIDE = 'https://github.com/bogdancraciun67/nac-garage'
-KNOWN = {'508': 'Peugeot 508 Hybrid', '508-pse': 'Peugeot 508 PSE', 'e2008': 'Peugeot e-2008'}
-MOTORS = {'508': '225 hp, front-wheel drive', '508-pse': '360 hp, two electric motors'}                   # beside the two 508, to tell them apart
+KNOWN = {'508': 'Peugeot 508 Hybrid', '508-pse': 'Peugeot 508 PSE', '508-diesel': 'Peugeot 508 1.5 diesel', 'e2008': 'Peugeot e-2008'}
+MOTORS = {'508': '225 hp, front-wheel drive', '508-pse': '360 hp, two electric motors', '508-diesel': 'BlueHDi 130 hp'}          # beside the three 508, to tell them apart
 KINDS = {'petrol': 'Petrol', 'diesel': 'Diesel', 'hybrid': 'Plug-in hybrid', 'electric': 'Electric'}
 PARTS = [('sport', 'Sport', 'sprint times, only while driving on your own'), ('settings', 'Settings', 'prices, which drives are kept'), ('papers', 'Papers', 'inspection, insurance, vignettes, your own reminders'), ('switches', 'Mods', 'switch your mods of nac_unchained on and off'),
          ('adjust', 'Adjust', 'the mods\' own settings, like the height of the map'), ('designs', 'Designs', 'ten looks for the whole screen'), ('break', 'Break', 'five games, only while the car stands'),
@@ -39,10 +39,11 @@ PARTS = [('sport', 'Sport', 'sprint times, only while driving on your own'), ('s
 
 
 # the other things in garage.conf that the step Settings sets: (name, words, [(value, words)], counts after, only for these drives or cars)
-ENGINES, BATTERIES, FUELS = ('petrol', 'diesel', 'hybrid'), ('electric', 'hybrid'), ('petrol', 'diesel', 'hybrid')
+ENGINES, BATTERIES, FUELS, TANK = ('petrol', 'diesel', 'hybrid'), ('electric', 'hybrid'), ('petrol', 'diesel', 'hybrid'), ('petrol', 'diesel')
 CHOICES = [('stand_minutes', 'A drive ends after', [('5', '5 min'), ('10', '10 min'), ('15', '15 min'), ('30', '30 min')], 'restart', None),
            ('data_cap_mb', 'Room for saved drives', [('5', '5 MB'), ('10', '10 MB'), ('20', '20 MB'), ('0', 'no limit')], 'restart', None),
            ('cold_oil', 'Engine "cold" below', [('50', '50 \u00b0C'), ('60', '60 \u00b0C'), ('70', '70 \u00b0C'), ('0', 'never')], 'restart', ENGINES),
+           ('turbo_hint', 'Turbo cool-down hint', [('on', 'on'), ('off', 'off')], 'restart', TANK),
            ('tile', 'The tile is in', [('vehicle', 'Vehicle Apps'), ('connectivity', 'Connectivity')], 'install', None),
            ('screen', 'Screen', [('10', '10 inch'), ('7', '7 inch')], 'install', None),
            ('massage', 'Front seat massage', [('off', 'no'), ('on', 'yes')], 'install', 'other seats')]          # the 508 and the e-2008 are known

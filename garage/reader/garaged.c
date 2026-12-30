@@ -67,7 +67,7 @@
 #include "fields.h"
 
 enum { COLUMNS = 600, TRACK = 2200, BARS = 6, MODES = 16, KEPT = 288 };      /* KEPT: the car's own bars of one drive, 24 hours of them */
-#define VERSION 9
+#define VERSION 10
 #define DATE 1735689600.0   /* 1 January 2025: a clock before that was never set */
 #define CLOSE 4e9           /* -e with this: no clock at all, only close the open drive */
 #define WARM 70             /* degrees: below this the engine counts as cold */
@@ -133,6 +133,7 @@ struct drive {
     int counted;                                                 /* the 508: net and back_wh are filled in (plug.h) */
     double ign_km; int ign_engine;                               /* the 508: how many km there were when the ignition came on; saved: the engine has run since then */
     double climb, fall, rise, high_km;                           /* metres up, down, and end above start; km for which that is known (climb.h) */
+    float coast_m, idle_s, idle_ml, top_nm, top_kw;              /* engine.h */
     struct bar bar[KEPT];          /* every bar that closed during this drive, oldest first, also while the car stood */
     double col_s;                  /* length of a column, doubles when the row is full */
     int cols, moved;
@@ -306,7 +307,7 @@ static void close_bar(double at, double km_at) {                 /* at: seconds 
 
 /* The same rule as in the pages (car/qml/Car.js, tests/powertrain.csv). Unknown: everything is counted, so that nothing is lost, and
    the pages show nothing that depends on it. */
-static int model_kind(const char *name) { return !strcmp(name, "508") || !strcmp(name, "508-pse") ? HYBRID : !strcmp(name, "e2008") ? ELECTRIC : UNKNOWN; }
+static int model_kind(const char *name) { return !strcmp(name, "508") || !strcmp(name, "508-pse") ? HYBRID : !strcmp(name, "e2008") ? ELECTRIC : !strcmp(name, "508-diesel") ? DIESEL : UNKNOWN; }
 static int powertrain(void) {
     int by_name = model_kind(car), k = UNKNOWN;
     if (*said) for (int i = PETROL; i <= DIESEL; i++) if (!strcmp(said, KIND[i])) k = i;
@@ -460,6 +461,7 @@ static struct tm *here(time_t t) {                               /* the time on 
 #endif
     return localtime(&t);
 }
+#include "engine.h"
 #include "cold.h"
 #include "sport.h"
 #include "early.h"
@@ -515,6 +517,7 @@ static void message(double t, int id, const unsigned char *data, int size) {
     }
     if (had[F_BAR_LEN] && old[F_BAR_LEN] != val[F_BAR_LEN]) { d.shift_ok = 0; pending_t = -1; }      /* another bar length: count anew */
     else if (id == FIELD[F_USED1].can || id == FIELD[F_BACK1].can) changed_bars(old, had);
+    if (id == FIELD[F_TORQUE].can) torque_message();
     if (sporting && id == FIELD[F_SPEED].can) sport_message(t);
 }
 
@@ -615,6 +618,11 @@ static void live(double t, int on_line) {
     put(",\"barmin\":%.0f", bar_seconds() / 60);                  /* the car's own bars: one in so many minutes */
     if (known(F_TEMP)) put(",\"temp\":%.1f", val[F_TEMP] * 0.5 - 40);
     cold_put();
+    if (torque_seen) {                                           /* the page "Power" (engine.h) */
+        int runs = engine_runs() && torque_there();
+        put(",\"nm\":%.0f,\"ekw\":%.1f,\"rpm\":%.0f", runs ? torque_nm() : 0, runs ? engine_kw() : 0, engine_rpm());
+        if (known(F_PEDAL)) put(",\"pedal\":%.0f", val[F_PEDAL] * 0.5);
+    }
     if (known(F_ODO)) put(",\"odo\":%d", (int)(val[F_ODO] / 10));   /* km, whole: for the reminders of the page Papers (car/qml/Dates.js) */
     if (seen[F_CHARGE]) put(",\"charging\":%d", val[F_CHARGE] == 1);
     if (seen[F_IGNITION] || seen[F_PHASE]) put(",\"off\":%d", switched);
@@ -645,6 +653,8 @@ static void live(double t, int on_line) {
     if (known(F_WON) || d.won[0] + d.won[1] > 0) put(",\"won\":%.2f,\"wonengine\":%.2f,\"gensecs\":%.0f", d.won[0], d.won[1], d.gen_s);
     if (known(F_SHARE)) put(",\"share\":%d", (int)val[F_SHARE]);
     if (d.soc0 >= 0) put(",\"soc0\":%.0f,\"soc1\":%.0f", d.soc0, d.soc1);
+    if (fuel_only() && seen_petrol) put(",\"coastm\":%.0f,\"idle\":%.0f,\"idleml\":%.0f", d.coast_m, d.idle_s, d.idle_ml);
+    if (torque_seen && d.top_kw > 0) put(",\"topkw\":%.0f,\"topnm\":%.0f", d.top_kw, d.top_nm);      /* none in a drive whose engine never pulled */
     climb_drive();
     if (d.gauge_t >= 1) put(",\"gauge\":%.3f,\"ready\":%.0f", d.gauge_s / 3600, d.kw_s);      /* % x hours; seconds with a known power */
     put(data_ok && !holding ? "}}\n" : "},\"data\":0}\n");                    /* 0: something could not be kept */
@@ -807,7 +817,9 @@ static void drive_line(const char *start) {
     row(";", 4, "", "");
     put(";%d;%d;%d", zone_at((time_t)atof(start)), r.power || r.about ? 0 : d.full[0], r.power || r.about ? 0 : d.full[1]);
     if (r.about == 1) put(";%.2f;%d;%d", d.sure_km, r.max, r.min); else if (r.about) put(";%.2f;;", d.sure_km); else put(";;;");
-    if (climbed()) { put(";%.0f;%.0f;%.0f;%.2f", d.climb, d.fall, d.rise, d.high_km); climb_row(";", "", "\n"); } else put(";;;;;\n");
+    if (climbed()) { put(";%.0f;%.0f;%.0f;%.2f", d.climb, d.fall, d.rise, d.high_km); climb_row(";", "", ""); } else put(";;;;;");
+    if (fuel_only() && seen_petrol) put(";%.0f;%.0f;%.0f", d.coast_m, d.idle_s, d.idle_ml);      /* engine.h: after the height, so the lines of other cars are as before */
+    put("\n");
 }
 /* The saved drives have a limit (data_cap_mb). It is looked at when a drive ends: over it, whole months go, the oldest first, and only months older
    than that of the drive just written. months.csv keeps their sums. removed.txt tells "garage.cmd CAR data back" not to bring them again. */
@@ -1008,13 +1020,14 @@ static void second(double t) {                                   /* what the dri
     cell_second();
     near_second();
     climb_second(t);
+    engine_second();
     cold_second();
 }
 
 static void settings(void) {
     char line[200];
     FILE *f = fopen(config, "rb");
-    car[0] = said[0] = like[0] = 0; may_ask = 1; rear_conf = 0; cold_limit = 60; cap_mb = 10;
+    car[0] = said[0] = like[0] = 0; may_ask = 1; rear_conf = 0; cold_limit = 60; turbo_on = 1; cap_mb = 10;
     while (f && fgets(line, sizeof line, f)) {
         char *e = strchr(line, '=');
         if (line[0] == '#' || !e) continue;
@@ -1024,6 +1037,7 @@ static void settings(void) {
         if (!strcmp(line, "like")) snprintf(like, sizeof like, "%.23s", e);
         if (!strcmp(line, "rear")) rear_conf = !strcmp(e, "on");
         if (!strcmp(line, "cold_oil")) cold_limit = atoi(e);
+        if (!strcmp(line, "turbo_hint")) turbo_on = strcmp(e, "off") != 0;
         if (!strcmp(line, "data_cap_mb")) cap_mb = atoi(e);
         if (!strcmp(line, "powertrain")) snprintf(said, sizeof said, "%.11s", e);
         if (!strcmp(line, "power_plus")) sign_set = !strcmp(e, "using") ? 1 : !strcmp(e, "charging") ? -1 : 0;

@@ -4,7 +4,7 @@
  *
  * Cold below cold_oil (garage.conf, 60; 0 = never), warm again 3 degrees above it, so that it does not flicker. In live.json and sport.json only while it is cold:
  * "cold":1, "oil" or "coolant" (degrees), and "ran":1 once the engine has run since the ignition came on (a hybrid that has driven on its motor alone all the way
- * says nothing in the header).
+ * says nothing in the header). Beside it "turbo": the seconds the turbo should still have (engine.h).
  */
 static int cold_limit = 60;
 static struct { int is, degrees, water, ran; } cold;
@@ -20,5 +20,6 @@ static void cold_second(void) {
     cold.degrees = t; cold.water = f == F_COOLANT;
 }
 static void cold_put(void) {
+    if (heat.left) put(",\"turbo\":%d", heat.left);
     if (cold.is && !(seen[F_MODE] && (val[F_MODE] == 7 || val[F_MODE] == 10))) put(",\"cold\":1,\"%s\":%d%s", cold.water ? "coolant" : "oil", cold.degrees, cold.ran ? ",\"ran\":1" : "");
 }

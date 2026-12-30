@@ -6,6 +6,9 @@ e2008;;electric
 508-pse;;hybrid
 508-pse;hybrid;hybrid
 508-pse;electric;unknown
+508-diesel;;diesel
+508-diesel;diesel;diesel
+508-diesel;petrol;unknown
 e2008;electric;electric
 ;petrol;petrol
 ;hybrid;hybrid

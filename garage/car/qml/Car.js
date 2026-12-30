@@ -19,7 +19,8 @@ var CARS = {
     "508":   {kind: "hybrid",   name: "508 Hybrid", massage: true,  carline: 30, percent: 0.10, mass: 1850,      // carline: number of the car's own pictures, byNumber: take them by that number first (else by what the car's list answers); percent: kWh in 1 % of the battery, about
               scale: {modes: {7: [[0, 0], [100, 32], [200, 77]], 9: [[0, 0], [125, 81], [200, 81]]}, km: 0.18}},
     "e2008": {kind: "electric", name: "e-2008",     massage: false, carline: 25, percent: 0.45, map: true, reach: 0.38, mass: 1640},
-    "508-pse": {kind: "hybrid", name: "508 PSE",    carline: 35, byNumber: true, rear: true}     // 35: the PSE fastback (36 looks like the PSE SW)
+    "508-pse": {kind: "hybrid", name: "508 PSE",    carline: 35, byNumber: true, rear: true},    // 35: the PSE fastback (36 looks like the PSE SW)
+    "508-diesel": {kind: "diesel", name: "508 Diesel"}                                  // the 1.5 BlueHDi. No battery: nothing to measure, and no pictures of its drive
 }
 var NAMES = {petrol: "Petrol", diesel: "Diesel", hybrid: "Hybrid", electric: "Electric", unknown: "Car not known"}
 var LITRE = {petrol: 8.9, diesel: 10.0}           // kWh of energy in a litre, about
