@@ -481,6 +481,10 @@ No code of these projects is in this repository. If you like Garage, give them a
 
 **Who made it:** Garage is [bogdancraciun67](https://github.com/bogdancraciun67)'s project: the ideas, the decisions, the two cars, and all the testing and checking in them. The code was written with [Claude Code](https://claude.com/claude-code) as a tool.
 
+## Support
+
+Garage is free. If it makes your drive better and you would like to say thanks, you can buy me a coffee: **[☕ revolut.me/bogdanp4w](https://revolut.me/bogdanp4w)**. It is optional and gives no extra features or rights. The projects it builds on (nac_unchained, AugmentedNacWave4, open-my-nac) have their own pages, and nothing goes to them from here.
+
 ## Licence
 
 [PolyForm Noncommercial 1.0.0](LICENSE), the same as nac_unchained: free for your own car, study and hobby, not for sale.
