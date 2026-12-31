@@ -1,6 +1,8 @@
-"""window_test.py [a|b|c|d] [FOLDER FOR PICTURES] - a: car, connection, backup, try; b: install, trial starts, keep; c: what it shows, the drives, off and on; d: back, the wrong car, no answer, take it off. Clicks through the installer's window (tools/window.py). Its commands are really run, against the folder that stands for a NAC
-(laptop_run_test.py). No NAC, no car, no network; the window is invisible."""
+"""window_test.py [--headless] [a|b|c|d] [FOLDER FOR PICTURES] - a: car, connection, backup, try; b: install, trial starts, keep; c: what it shows, the drives, off and on; d: back, the wrong car, no answer, take it off. Clicks through the installer's window (tools/window.py). Its commands are really run, against the folder that stands for a NAC
+(laptop_run_test.py). No NAC, no car, no network; the window is invisible.
+--headless exercises actions without rendering or checking layout. Screenshots require Windows."""
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -12,6 +14,7 @@ import time
 import traceback
 from pathlib import Path
 
+MAC = sys.platform == 'darwin'
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent
 _spec = importlib.util.spec_from_file_location('run', HERE/'laptop_run_test.py')
@@ -23,7 +26,8 @@ has = L.has
 def ok(name, is_, should=True):
     L.ok(name, is_, should)
 
-words = sys.argv[1:]
+HEADLESS = '--headless' in sys.argv[1:]
+words = [arg for arg in sys.argv[1:] if arg != '--headless']
 PART = words.pop(0) if words and words[0] in ('a', 'b', 'c', 'd') else ''
 OUT = Path(words[0]) if words else None
 seen = []                                                        # every sentence that was on the window
@@ -54,21 +58,101 @@ def widgets(w):
         yield from widgets(c)
 
 
+def mac_tools(top, nac):
+    # Keep executable stubs local to this test. Never call the host's mount or SSH.
+    for src in (HERE/'stubs').iterdir():
+        if src.is_file() and src.name != 'sleep':
+            dst = top/'bin'/src.name
+            shutil.copyfile(src, dst)
+            dst.chmod(0o700)
+    # BSD md5sum needs an explicit "-" to verify a manifest from stdin.
+    md5 = top/'bin/md5sum'
+    md5.write_text("""#!/bin/sh
+[ "$*" != "-c" ] || set -- -c -
+exec /sbin/md5sum "$@"
+""")
+    md5.chmod(0o700)
+    # Apple's /bin/sh cannot parse nested case expressions in the NAC scripts.
+    (top/'bin/sh').symlink_to('/bin/dash')
+    os.environ['FAKE_SHELL'] = '/bin/dash'
+    os.environ['GARAGE_RESTART'] = str(top/'bin/restarted')
+    os.environ['COPYFILE_DISABLE'] = '1'
+    (nac.r/'proc/self').mkdir()
+    (nac.r/'proc/self/stat').write_text('123 test\n')
+    ssh = top/'bin/ssh'
+    ssh.write_text("""#!/bin/sh
+set -eu
+[ ! -e "$GARAGE_ROOT/../broken" ] || exit 255
+echo "$*" > "$GARAGE_ROOT/../line.txt"
+cd "$GARAGE_ROOT"
+exec tar -cf - etc Data opt
+""")
+    ssh.chmod(0o700)
+    os.environ['NACPROBE_TEST_SSH'] = str(ssh)
+    return APP.parent/'tools/nac-probe-kit/probe.sh'
+
+
+def mods_fixture(top, tool):
+    # Only the release metadata and directory names are needed for the Mods page.
+    known = json.loads(tool.with_name('known.json').read_text(encoding='utf-8'))
+    release = top/'releases'/known['release']
+    for number in known['scripts']:
+        (release/(number+'_test')).mkdir(parents=True)
+    (release/'RELEASE').write_text("{release} {when} {tag}\n".format(**known))
+    (release/'_framework').mkdir()
+    (release/'_framework/fw-detect.sh').touch()
+    (top/'own/28_camera/payload/libs').mkdir(parents=True)
+    os.environ.update(MODS_TEST_RELEASES=str(release.parent), MODS_TEST_OWN=str(top/'own'))
+
+
+def mac_python():
+    # The first python3 on PATH may be Homebrew's Python without python-tk.
+    try:
+        import tkinter
+    except ImportError:
+        versions = Path('/Library/Frameworks/Python.framework/Versions')
+        for python in sorted(versions.glob('*/bin/python3'), reverse=True):
+            check = 'import tkinter, sys; sys.exit(sys.version_info < (3, 10))'
+            if subprocess.run([python, '-I', '-c', check], capture_output=True).returncode == 0:
+                os.execv(python, [str(python), '-B', *sys.argv])
+        raise SystemExit('Use Python 3.10+ with Tkinter, as for Garage Installer.')
+
+
 def main():
+    if MAC:
+        mac_python()
+    if OUT and (MAC or HEADLESS):
+        raise SystemExit('Screenshots require Windows with a display. Run without a pictures folder.')
     if not PART:
+        if MAC and not HEADLESS:
+            # Cocoa can abort before Tk raises an exception outside a desktop session.
+            check = subprocess.run([sys.executable, '-c', 'import tkinter; tkinter.Tk().destroy()'])
+            if check.returncode:
+                raise SystemExit(f'Tk could not open a window ({check.returncode}). Run in Terminal or use --headless for logic only.')
+        if HEADLESS:
+            print('Headless controls: no rendering or layout checks.', flush=True)
+            words.append('--headless')
         run = [subprocess.Popen([sys.executable, '-B', '-X', 'utf8', __file__, p, *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for p in 'abcd']
-        print(''.join(r.communicate()[0].decode('utf-8', 'replace') for r in run), end='')
+        for part, child in zip('abcd', run):
+            print(child.communicate()[0].decode('utf-8', 'replace'), end='')
+            if child.returncode < 0:
+                print(f'Part {part} stopped by signal {-child.returncode}. Tk needs a desktop session. For logic only use --headless.')
         return any(r.returncode for r in run)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         top = Path(folder).resolve()
         for f in ('bin', 'sent'):
             (top/f).mkdir()
         (top/'fake.py').write_text(L.FAKE, encoding='utf-8')
-        (top/'bin/sleep').write_text('#!/bin/sh\nexec /usr/bin/sleep $(case $1 in 1) echo 0.05 ;; 2) echo 0.1 ;; 3) echo 0.15 ;; 60) echo 0.5 ;; *) echo "$1" ;; esac)\n', newline='\n')
+        sleep = top/'bin/sleep'
+        sleep.write_text("""#!/bin/sh
+case "$1" in 1) set -- 0.05 ;; 2) set -- 0.1 ;; 3) set -- 0.15 ;; 60) set -- 0.5 ;; esac
+exec /bin/sleep "$1"
+""", newline='\n')
+        sleep.chmod(0o700)
         for f in ('car', 'tools', 'VERSION'):
             (shutil.copytree if (APP/f).is_dir() else shutil.copy)(APP/f, top/'garage'/f)
         (top/'garage/tools/make_pages.py').write_text(L.MAKER)
-        old = sorted((APP/'versions').iterdir(), key=lambda f: [int(x) for x in f.name.split('.')])[-1]
+        old = APP/'versions'/L.KEPT.split(', ')[-1]
         shutil.copytree(old, top/'garage/versions'/old.name); (top/'garage/versions'/old.name/'make_pages.py').write_text(L.MAKER)
         nac = L.Nac(top); nac.fresh(); shutil.rmtree(nac.ws); nac.ws.mkdir()
         os.environ.update(nac.env())
@@ -78,11 +162,15 @@ def main():
         (top/'probe.cmd').write_text(f'@if exist "{top/"broken"}" (echo THE COPY IS NOT COMPLETE. Is the laptop on the board\'s Wi-Fi?& exit /b 1)\n@"{sys.executable}" "{top/"saved.py"}" %1 %2 || exit /b 1\n')
         spec = importlib.util.spec_from_file_location('window', top/'garage/tools/window.py')
         W = importlib.util.module_from_spec(spec); spec.loader.exec_module(W)
-        W.G.PROBE = top/'probe.cmd'
+        if HEADLESS:
+            from window_headless import controls
+            W.tk = controls()
+        W.G.PROBE = mac_tools(top, nac) if MAC else top/'probe.cmd'
+        probe_cmd = ['/bin/bash', str(W.G.PROBE)] if MAC else ['cmd', '/c', str(W.G.PROBE)]
         garage = lambda *more: subprocess.run([sys.executable, '-X', 'utf8', str(top/'garage/tools/garage.py'), 'ds-3', *more, '--yes'], stdin=subprocess.DEVNULL, capture_output=True).returncode
         conf = nac.ws/'ds-3/garage.conf'
         if PART != 'a':
-            ok('before this part: a car and its backup', (garage('new', 'electric'), subprocess.run(['cmd', '/c', str(top/'probe.cmd'), 'ds-3', 'backup'], capture_output=True).returncode), (0, 0))
+            ok('before this part: a car and its backup', (garage('new', 'electric'), subprocess.run([*probe_cmd, 'ds-3', 'backup'], capture_output=True).returncode), (0, 0))
             conf.write_text(conf.read_text(encoding='utf-8').replace('\nlike=\n', '\nlike=e2008\n'), encoding='utf-8', newline='\n')
         if PART in 'cd':
             ok('... and Garage', garage('install'), 0); (nac.s/'good').write_text(nac.text(nac.g/'run/version')+'\n', newline='\n'); ok('... switched on', garage('on'), 0)
@@ -112,7 +200,10 @@ def main():
         fits = lambda: max((c.winfo_rooty()+c.winfo_height() for c in widgets(w.body)), default=0) <= w.foot.winfo_rooty() and max((c.winfo_rootx()+c.winfo_width() for c in widgets(w.main)), default=0) <= w.root.winfo_rootx()+w.root.winfo_width()
 
         def shot(name):
-            w.root.update(); w.root.update_idletasks(); ok(f'{name}: nothing is cut off', fits()); picture(w, name)
+            w.root.update()
+            if HEADLESS:
+                return
+            w.root.update_idletasks(); ok(f'{name}: nothing is cut off', fits()); picture(w, name)
         where = lambda: (w.page, ''.join(w.marks.values()))
         broken = top/'fake.py'; whole = broken.read_text(encoding='utf-8')
 
@@ -130,7 +221,7 @@ def main():
             ok('next: connect', where(), ('connect', '\u2713234567')); shot('3-connect')
             # ---- the connection and the backup
             real, W.find_nac, W.quiet = W.find_nac, lambda: None, lambda *a, **k: (1, '')
-            press('Connect'); has('not on the board\'s Wi-Fi', said(), 'This laptop is not on the Wi-Fi OPEN-MY-NAC'); ok('still not connected', where()[0], 'connect'); shot('4-no-wifi')
+            press('Connect'); has('not on the board\'s Wi-Fi', said(), 'Join OPEN-MY-NAC in Wi-Fi settings' if MAC else 'This laptop is not on the Wi-Fi OPEN-MY-NAC'); ok('still not connected', where()[0], 'connect'); shot('4-no-wifi')
             W.find_nac = real; press('Connect'); ok('connected, and no backup yet', where(), ('backup', '\u2713\u271334567')); shot('5-backup')
             (top/'broken').write_text(''); press('Back up'); has('a backup that broke off', said(), 'THE COPY IS NOT COMPLETE'); (top/'broken').unlink()
             press('Back up'); ok('the backup, then the settings', where(), ('settings', '\u2713\u2713\u27134567')); has('no Garage there', said(), 'No Garage on it yet', 'They go to the car with Garage'); shot('6-settings')
@@ -158,6 +249,7 @@ def main():
             opened, real_open = [], W.webbrowser.open; W.webbrowser.open = opened.append; press('\u2615 Buy me a coffee', False); W.webbrowser.open = real_open; ok('the coffee, only when asked for', opened, ['https://revolut.me/bogdanp4w'])
             mods_tool = APP.parent/'tools/nac-mods/mods.py'
             if mods_tool.exists():                                # the page Mods: what the car says of its cameras decides what can be chosen
+                mods_fixture(top, mods_tool)
                 spec = importlib.util.spec_from_file_location('mods', mods_tool); W.M = importlib.util.module_from_spec(spec); spec.loader.exec_module(W.M)
                 sent, w.mods_ok = [], lambda: True
                 w.mods_do = lambda words, *a: sent.append(words)
@@ -247,11 +339,21 @@ def main():
             (top/'send.py').write_text('import io, sys, tarfile\no = io.BytesIO()\nwith tarfile.open(fileobj=o, mode="w") as t:\n    for n in ("etc/systemd/system", "Data/mnt-wt", "opt"):\n        i = tarfile.TarInfo(n); i.type = tarfile.DIRTYPE; t.addfile(i)\n'
                                        f'open(r"{top/"line.txt"}", "w").write(" ".join(sys.argv[1:])); sys.stdout.buffer.write(o.getvalue())\n')
             (top/'ssh.cmd').write_text(f'@"{sys.executable}" "{top/"send.py"}" %*\n')
-            for one in (APP.parent/'tools/nac-probe-kit/probe.cmd', APP.parent/'publish/parts/probe.cmd'):
+            probes = [W.G.PROBE] if MAC else [APP.parent/'tools/nac-probe-kit/probe.cmd', APP.parent/'publish/parts/probe.cmd']
+            for one in probes:
                 if not one.exists():
                     continue
                 place = top/'nac-garage-main (1)'; shutil.rmtree(place, ignore_errors=True); (place/'tools/nac-probe-kit').mkdir(parents=True); shutil.copy(one, place/'tools/nac-probe-kit')
-                probe = lambda car: subprocess.run(f'cmd /d /s /c ""{place/"tools/nac-probe-kit/probe.cmd"}" "{car}" backup"', capture_output=True, stdin=subprocess.DEVNULL, env={**os.environ, 'NACPROBE_TEST_SSH': str(top/'ssh.cmd'), 'GARAGE_WINDOW': '1'})
+                def probe(car):
+                    env = {**os.environ, 'GARAGE_WINDOW': '1'}
+                    if MAC:
+                        env.pop('GARAGE_TEST_WS', None)
+                        env['NACPROBE_TEST_SSH'] = str(top/'bin/ssh')
+                        line = ['/bin/bash', str(place/'tools/nac-probe-kit/probe.sh'), car, 'backup']
+                    else:
+                        env['NACPROBE_TEST_SSH'] = str(top/'ssh.cmd')
+                        line = f'cmd /d /s /c ""{place/"tools/nac-probe-kit/probe.cmd"}" "{car}" backup"'
+                    return subprocess.run(line, capture_output=True, stdin=subprocess.DEVNULL, env=env)
                 ok(f'{one.parent.name}: a car nobody has told of', (probe('ds-3').returncode, (place/'ds-3').exists()), (2, False))
                 (place/'ds-3').mkdir(); (place/'ds-3/garage.conf').write_text('car=ds-3\n'); done = probe('ds-3')
                 ok(f'{one.parent.name}: ITS BACKUP', (done.returncode, len(list((place/'ds-3/backup').glob('*.tar')))), (0, 1)); has('no hidden question for a password', (top/'line.txt').read_text(), 'BatchMode=yes', 'HostKeyAlias=nac-ds-3')
@@ -262,7 +364,8 @@ def main():
             for text, want in (('Garage is not on this NAC', ('none', '')), ('switched OFF: from the laptop - but the next start is a trial start\ninstalled in /opt/garage (9 kB)\nversion 2.2 (a1b2c3d4), before it 2.0 (99999999); parts that are switched on: sport', ('there', '2.0')), ('Garage is switched OFF: recovery 2', ('off', ''))):
                 s = W.state_of(text); ok('state: '+text[:40], (bool(s[want[0]]), s['before'], s['known']), (True, want[1], True))
         nac.end_processes()
-    print(f'window, part {PART}: {L.checks} checks, '+(f'{L.failed} FAILED' if L.failed else 'ALL PASSED'))
+    mode = 'headless' if HEADLESS else 'window'
+    print(f'{mode}, part {PART}: {L.checks} checks, '+(f'{L.failed} FAILED' if L.failed else 'ALL PASSED'))
     return L.failed > 0
 
 
