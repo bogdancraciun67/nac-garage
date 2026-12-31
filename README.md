@@ -1,9 +1,10 @@
-# Garage 2.8
+# Garage 2.9
 
 **An app of its own on the Peugeot NAC Wave 4 screen, in the car's own look.** It shows what the car knows but keeps to itself: energy or fuel used, range, every drive and what it cost, the 12 V battery, temperatures, sprint times. It also switches and adjusts your [nac_unchained](https://github.com/Omelnyk55/nac_unchained) mods from the driver's seat.
 
 - Made for the **508 Hybrid**, the **508 PSE**, the **508 1.5 diesel** and the **e-2008**. Since 2.3 also for **petrol, diesel and other hybrid or electric cars** with the same head unit.
-- **New in 2.8: the battery over Android Auto and CarPlay**, as a card, small, or as a panel over the right side. It is [mod 29](aa-corner/README.md), a mod of its own beside Garage; you choose the style in *Mods › Adjust*.
+- **New in 2.9: the installer also installs the mods.** A page *Mods* in the window puts [nac_unchained](https://github.com/Omelnyk55/nac_unchained) 2.1 and our mods 28 and 29 on the car, [step 3](#step-3-the-mods). Updating Garage from a freshly downloaded folder now works while Garage is switched on.
+- **Since 2.8: the battery over Android Auto and CarPlay**, as a card, small, or as a panel over the right side. It is [mod 29](aa-corner/README.md), a mod of its own beside Garage; you choose the style in *Mods › Adjust*.
 - **Also in 2.8: choose which car is shown.** 508 SW or Fastback Hybrid, 508 PSE Fastback or SW, 3008 or 5008 Hybrid, e-2008 or e-208, in the installer under *Settings* › *Car picture*.
 - **Since 2.7: the 508 1.5 diesel.** It is in the installer's list of cars. A page *Power* with the engine's torque and ≈ kW, how far you rolled without fuel and how long you stood with the engine on, and a hint to let the turbo cool ([see them](#power-coasting-and-the-turbo)).
 - **Since 2.6: papers with reminders, and the 508 PSE as a car of its own.** A tile *Papers* for the inspection, the insurance, vignettes and reminders of your own, by date or by distance ([see them](#papers-and-reminders)). The installer has a step *Settings*, the PSE gets its own picture with the rear motor, and a blue *Cold engine* shows while the petrol engine is cold.
@@ -30,7 +31,7 @@
 | **508 1.5 diesel** (another owner's car) | – | 2.7, with a recorded drive of such a car |
 | **Any other car** | no | 2.3 and later, petrol and diesel with a recorded drive of the 508 on its petrol engine |
 
-**2.8 is the newest.** The versions in the table above are installed like this: `.\garage.cmd e2008 install 2.4` for the e-2008, `.\garage.cmd 508-pse install 2.5` for the 508 PSE, `.\garage.cmd 508 install 1.8` for the 508. For the 508's exact mods take nac_unchained at commit `243e08b` ([ZIP](https://github.com/Omelnyk55/nac_unchained/archive/243e08b.zip)).
+**2.9 is the newest.** The versions in the table above are installed like this: `.\garage.cmd e2008 install 2.4` for the e-2008, `.\garage.cmd 508-pse install 2.5` for the 508 PSE, `.\garage.cmd 508 install 1.8` for the 508. For the 508's exact mods take nac_unchained at commit `243e08b` ([ZIP](https://github.com/Omelnyk55/nac_unchained/archive/243e08b.zip)).
 
 ### What the e-2008 showed
 
@@ -50,6 +51,7 @@ With 2.2 in the parked car, the head unit answered the question for the last kno
 
 | Version | Date | What is new | In a car |
 |---|---|---|---|
+| **2.9** | 31 December 2026 | the installer also installs the mods, updating from a new folder repaired, choose the car picture | – |
 | **2.8** | 31 December 2026 | three styles for the battery over Android Auto and CarPlay, mod 29 published. Two small faults repaired: copying drives to the PC, and energy counted after the car slept | – |
 | **2.7** | 30 December 2026 | the 508 1.5 diesel: a page *Power*, coasting and standing, *Let the turbo cool*. In *Live* the note at the top no longer runs into the drive mode | – |
 | **2.6** | 30 December 2026 | *Papers* with reminders, the 508 PSE with its rear motor, *Settings* in the installer, *Cold engine*, a limit for saved drives | – |
@@ -298,7 +300,17 @@ For the e-2008 write `e2008` instead of `508`, here and in all commands below. F
 
 ### Step 3: the mods
 
-Follow the [instructions of nac_unchained](https://github.com/Omelnyk55/nac_unchained#installation) and choose the mods you want. In our 508 run 01, 03, 05, 06 and 09. Restart, and try them.
+**With the window** (*Garage Installer*, button **Mods** at the left):
+
+1. With the internet on, before the laptop goes to the car's Wi-Fi: **Download the mods**. It fetches nac_unchained 2.1 from its author, always the same files, and the camera files of mod 28 from theirs. None of them is part of this repository.
+2. Connected, with a backup from step 2: **Look at the car**, tick what you want, **Install the ticked mods**. Nothing changes without your *Yes*.
+3. Restart the screen. **Mods already on the car** are shown with a tick. More of the same version can simply be added. To install them again, or over an older version: **Remove the old mods**, restart, **Look at the car**, **Install the ticked mods** (your ticks are kept). Versions are never mixed.
+
+Rear camera: **08** only with one rear camera (VisioPark 1), **28** only with a front and a rear camera (VisioPark 2), never both. **04** is old and deprecated: take **06**. **28:** press the **Car** key twice to see the camera on the screen. Read [the warning about 28](vp2-camera/README.md) first.
+
+Mods that were installed by hand have to be removed first in the same way. Their settings are kept only if they are of this version.
+
+**Or by hand:** follow the [instructions of nac_unchained](https://github.com/Omelnyk55/nac_unchained#installation) and choose the mods you want. In our 508 run 01, 03, 05, 06 and 09. Restart, and try them.
 
 Leave the folder `/var/temp/NAC_UNCHAINED` on the NAC: step 4 needs it.
 

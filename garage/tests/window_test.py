@@ -152,6 +152,7 @@ def main():
             (nac.s/'once').unlink(); press('It is on again'); ok('restarted: does everything work?', where(), ('keep', '\u2713\u2713\u2713\u2713\u2713\u27137')); shot('9-keep')
             press('Keep it'); ok('less than two minutes: one more trial start', (w.page, nac.text(nac.s/'off')), ('again', 'only trial starts so far')); shot('10-again'); press('Another trial start'); ok('it is prepared', (w.page, nac.text(nac.s/'once')), ('restart', 'yes'))
             (nac.s/'once').unlink(); (nac.s/'good').write_text(nac.text(nac.g/'run/version')+'\n', newline='\n'); press('It is on again'); press('Keep it'); ok('SWITCHED ON', ((nac.s/'off').exists(), where()), (False, ('done', '\u2713'*7))); shot('11-done')
+            opened, real_open = [], W.webbrowser.open; W.webbrowser.open = opened.append; press('\u2615 Buy me a coffee', False); W.webbrowser.open = real_open; ok('the coffee, only when asked for', opened, ['https://revolut.me/bogdanp4w'])
         if PART == 'c':
             ok('all steps are done', where(), ('done', '\u2713'*7))
             # ---- what it shows, and the rest
