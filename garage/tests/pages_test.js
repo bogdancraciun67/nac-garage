@@ -75,6 +75,13 @@ ok("another hybrid: no massage, no pictures of this car", [has({powertrain: "hyb
 const pse = Car.of({car: "508-pse", powertrain: "hybrid", massage: "on"}), other = Car.of({car: "3008", powertrain: "hybrid", rear: "on"})
 ok("the PSE", [pse.name, pse.rear, pse.massage, pse.carline, pse.byNumber, pse.scale, pse.mass, pse.percent], ["508 PSE", true, true, 35, true, null, 0, 0])
 ok("the pictures by number only for the PSE", [Car.of({car: "508"}).byNumber, Car.of({car: "e2008"}).byNumber, Car.of({car: "3008", powertrain: "hybrid"}).byNumber], [false, false, false])
+const picked = (car, picture, more) => { const c = Car.of(Object.assign({car: car, picture: picture}, more)); return [c.carline, c.byNumber] }
+ok("a chosen picture comes first", [picked("508", "29"), picked("508-pse", "36"), picked("e2008", "26"), picked("3008", "33", {powertrain: "hybrid"})], [[29, true], [36, true], [26, true], [33, true]])
+ok("nothing chosen, or a number that does not fit: as before", [picked("508", ""), picked("508", "25"), picked("508", "31"), picked("508", "toString"), picked("e2008", "30"), picked("508-diesel", "30"), picked("508", "29", {powertrain: "electric"})],
+    [[30, false], [30, false], [30, false], [30, false], [25, false], [0, false], [0, false]])
+const offered = fs.readFileSync(path.join(__dirname, "..", "tools", "window.py"), "utf8").split("PICTURES = {")[1].split("\nWHEN")[0]
+ok("the installer offers just the pictures that the pages take", [...offered.matchAll(/'(\w+)': \[(.*?)\]/g)].map(m => [m[1], [...m[2].matchAll(/'(\d+)'/g)].map(n => n[1]).join(" ")]), [["hybrid", "29 30 33 34 35 36"], ["electric", "25 26"]])
+ok("and Car.js has the same", Object.keys(Car.PICTURES).map(k => [k, Car.PICTURES[k].join(" ")]), [["hybrid", "29 30 33 34 35 36"], ["electric", "25 26"]])
 ok("rear motor: another hybrid with rear=on, not the 508, not an electric one", [other.rear, Car.of({car: "508", rear: "on"}).rear, Car.of({car: "e2008", rear: "on"}).rear, Car.of({car: "3008", powertrain: "petrol", rear: "on"}).rear], [true, false, false, false])
 ok("no massage for the PSE unless said", Car.of({car: "508-pse"}).massage, false)
 const diesel = Car.of({car: "508-diesel", powertrain: "diesel"})

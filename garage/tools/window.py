@@ -47,6 +47,9 @@ CHOICES = [('stand_minutes', 'A drive ends after', [('5', '5 min'), ('10', '10 m
            ('tile', 'The tile is in', [('vehicle', 'Vehicle Apps'), ('connectivity', 'Connectivity')], 'install', None),
            ('screen', 'Screen', [('10', '10 inch'), ('7', '7 inch')], 'install', None),
            ('massage', 'Front seat massage', [('off', 'no'), ('on', 'yes')], 'install', 'other seats')]          # the 508 and the e-2008 are known
+# the pictures of a drive that the firmware has: garage.conf picture=, the numbers are the same as in car/qml/Car.js
+PICTURES = {'hybrid': [('29', '508 SW Hybrid'), ('30', '508 Fastback Hybrid'), ('33', '3008 Hybrid'), ('34', '5008 Hybrid'), ('35', '508 PSE Fastback'), ('36', '508 PSE SW')],
+            'electric': [('25', 'e-2008'), ('26', 'e-208')]}
 WHEN = {'restart': 'after a restart', 'install': 'with Install'}
 
 
@@ -63,6 +66,11 @@ def offered(car):
     """the choices that fit this car"""
     kind = kind_of(car)
     return [c for c in CHOICES if c[4] is None or (car not in G.OWN if c[4] == 'other seats' else kind in c[4])]
+
+
+def pictures(car):
+    """[(number, words)] to choose from, none for petrol and diesel and on the small screen"""
+    return [] if values_of(car).get('screen') == '7' else PICTURES.get(kind_of(car), [])
 
 
 def conf_text(car):
@@ -637,12 +645,18 @@ class Window:
             now = values_of(self.car)
             more = {c[0]: tk.StringVar(value=now.get(c[0], '')) for c in offered(self.car)}
             more.update({k: tk.StringVar(value=now.get(k, '')) for k in ('price_kwh', 'price_litre')}, money=tk.StringVar(value='lei' if now.get('money') == 'lei' else '\u20ac'))
+            if pictures(self.car):
+                more['picture'] = tk.StringVar(value=now.get('picture', ''))
             self.form = (self.car, {k: tk.IntVar(value=v) for k, v in parts_of(self.car).items()}, more, now)
         _, parts, more, now = self.form
         self.title('Settings')
         f = self.row(pady=(0, self.px(14)))
         self.tab = tk.StringVar(value=self.side_of_settings)      # kept on the window: a variable that Python forgets leaves its buttons blank
-        for value, words in (('pages', 'What Garage shows'), ('values', 'Values')):
+        sides = [('pages', 'What Garage shows'), ('values', 'Values')]+([('picture', 'Car picture')] if 'picture' in more else [])
+        if self.side_of_settings not in dict(sides):             # the car before had a picture to choose, this one has none
+            self.side_of_settings = 'pages'
+            self.tab.set('pages')
+        for value, words in sides:
             self.pick(f, words, self.tab, value, lambda v=value: self.settings_side(v), side='left', padx=(0, self.px(8)))
         if self.side_of_settings == 'pages':
             self.text(self.body, 'Drives, battery or tank, consumption and range are always there. Blue ones come on top:', 15, DIM)
@@ -650,6 +664,10 @@ class Window:
                 f = self.row(pady=(0, self.px(3)))
                 self.pick(f, words, parts[k], width=9, size=15, side='left', padx=(0, self.px(14)))
                 tk.Label(f, text=about, font=self.font(15), fg=DIM, bg=BG).pack(side='left')
+        elif self.side_of_settings == 'picture':
+            self.text(self.body, 'The picture of your car on the page with the drive. Choose it only if the wrong car is shown: nothing else changes.', 15, DIM)
+            for value, words in [('', 'Automatic'), *pictures(self.car)]:
+                self.pick(self.body, words, more['picture'], value, width=22, size=15, anchor='w', pady=(0, self.px(3)))
         else:
             kind = kind_of(self.car)
             f = self.row(pady=(0, self.px(2)))

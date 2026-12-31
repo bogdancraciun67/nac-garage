@@ -119,6 +119,8 @@ def main():
         if PART == 'a':
             older = nac.ws/'older/garage.conf'; older.parent.mkdir(); older.write_text('car=older\npowertrain=petrol\nsport=on\n', encoding='utf-8')
             ok('an older settings file: a switch it does not have is as in the template', [W.parts_of('older')[k] for k in ('sport', 'settings', 'papers', 'break')], [True, True, True, False]); shutil.rmtree(older.parent)
+            ok('pictures to choose: hybrids and electric cars, none for a diesel', [len(W.pictures(c)) for c in ('508', 'e2008', '508-diesel')], [6, 2, 0])
+            older.parent.mkdir(); older.write_text('car=older\npowertrain=hybrid\nscreen=7\n', encoding='utf-8'); ok('and none on the small screen', W.pictures('older'), []); shutil.rmtree(older.parent)
             # ---- the car
             shot('1-car'); ok('at first: which car?', where(), ('car', '1234567')); has('the three that Garage knows', said(), 'Peugeot 508 Hybrid \u00b7 225 hp', 'Peugeot 508 PSE \u00b7 360 hp', 'Peugeot e-2008', 'Another car')
             w.car = 'e2008'; w.another(); w.name.set('508'); press('Go on'); ok('a name that is refused: THE CAR FROM BEFORE STAYS', (w.car, w.page, (nac.ws/'508').exists()), ('e2008', 'car', False)); w.choose(''); w.go('car')
@@ -135,8 +137,9 @@ def main():
             ok('no old button', 'What it shows' in said(), False); press('Values'); shot('6-values'); w.form[2]['price_kwh'].set('abc'); press('Keep these settings')
             has('a price that is none', said(), 'is a number like 1.30'); ok('nothing was saved', (W.chosen('ds-3'), 'abc' in conf.read_text(encoding='utf-8')), (False, False))
             ok('an electric car has no litre', ('a kWh' in said(), 'a litre' in said(), 'Engine "cold"' in said()), (True, False, False)); w.form[2]['price_kwh'].set('1,30'); press('lei'); press('Connectivity')
+            press('Car picture'); shot('6-picture'); ok('the electric ones only', [x in said() for x in ('Automatic', 'e-208', 'PSE')], [True, True, False]); press('e-208')
             press('Keep these settings'); ok('saved, then install', where(), ('install', '\u2713\u2713\u2713\u2713567'))
-            ok('in the file', [x in conf.read_text(encoding='utf-8').splitlines() for x in ('price_kwh=1.30', 'money=lei', 'tile=connectivity', 'settings=on', 'papers=on', 'sport=off')], [True]*6); shot('6-install')
+            ok('in the file', [x in conf.read_text(encoding='utf-8').splitlines() for x in ('price_kwh=1.30', 'money=lei', 'tile=connectivity', 'settings=on', 'papers=on', 'sport=off', 'picture=26')], [True]*7); shot('6-install')
             # ---- try, install, and the first start
             press('Only try it'); has('the question, in garage.py\'s own words', said(), 'Shall I go on?', "out of the NAC's memory", 'Only with the car parked'); press('Yes, go on'); ok('it is shown out of the memory', (nac.pages(), w.state['trying']), ('own own', True)); press('End the trial'); ok('and gone again', nac.pages(), 'stock stock')
             press('Install'); shot('7-question'); press('No'); ok('NO: NOTHING IS DONE', (nac.g.exists(), nac.units(), where()), (False, 0, ('install', '\u2713\u2713\u2713\u2713567'))); has('and said', said(), 'Nothing was done.')

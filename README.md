@@ -4,6 +4,7 @@
 
 - Made for the **508 Hybrid**, the **508 PSE**, the **508 1.5 diesel** and the **e-2008**. Since 2.3 also for **petrol, diesel and other hybrid or electric cars** with the same head unit.
 - **New in 2.8: the battery over Android Auto and CarPlay**, as a card, small, or as a panel over the right side. It is [mod 29](aa-corner/README.md), a mod of its own beside Garage; you choose the style in *Mods › Adjust*.
+- **Also in 2.8: choose which car is shown.** 508 SW or Fastback Hybrid, 508 PSE Fastback or SW, 3008 or 5008 Hybrid, e-2008 or e-208, in the installer under *Settings* › *Car picture*.
 - **Since 2.7: the 508 1.5 diesel.** It is in the installer's list of cars. A page *Power* with the engine's torque and ≈ kW, how far you rolled without fuel and how long you stood with the engine on, and a hint to let the turbo cool ([see them](#power-coasting-and-the-turbo)).
 - **Since 2.6: papers with reminders, and the 508 PSE as a car of its own.** A tile *Papers* for the inspection, the insurance, vignettes and reminders of your own, by date or by distance ([see them](#papers-and-reminders)). The installer has a step *Settings*, the PSE gets its own picture with the rear motor, and a blue *Cold engine* shows while the petrol engine is cold.
 - **Since 2.4: an installer with buttons.** One window that goes with you step by step, [see it here](#step-5-garage).
@@ -81,8 +82,8 @@ In the installer's window it is the button **Another car**.
 | Your car | Say | What you get |
 |---|---|---|
 | **Petrol or diesel:** 208, 2008, 308, 3008, 5008, 508 … | `new petrol`, `new diesel` | tank and range, l/100 km now and on average, litres an hour as a landscape, engine speed, coolant and oil temperature, engine starts, every drive with its cost |
-| **Electric with 50 kWh and 100 kW:** e-208, DS 3 E-TENSE, Corsa-e, Mokka-e | `new electric`, then `like=e2008` in `e-208\garage.conf` | everything the e-2008 has, except its picture |
-| **Plug-in hybrid with 225 hp:** 3008, DS 7, C5 Aircross, Grandland X | `new hybrid`, then `like=508` | everything the 508 has, except its picture and the massage tiles (`massage=on` brings them, if your seats have it) |
+| **Electric with 50 kWh and 100 kW:** e-208, DS 3 E-TENSE, Corsa-e, Mokka-e | `new electric`, then `like=e2008` in `e-208\garage.conf` | everything the e-2008 has. The e-208 has its own picture (*Car picture*, step 6) |
+| **Plug-in hybrid with 225 hp:** 3008, DS 7, C5 Aircross, Grandland X | `new hybrid`, then `like=508` | everything the 508 has, except the massage tiles (`massage=on` brings them, if your seats have it). The 3008 Hybrid has its own picture (*Car picture*, step 6) |
 | **Other hybrids and electric cars,** like the 3008 Hybrid4 | `new hybrid`, `new electric`; `rear=on` if a second motor drives the back wheels | battery, range, drives, won back, petrol. The power in % if the car doesn't send kW |
 
 **No such car has run it yet, so you would be the first.** I checked the petrol and diesel pages on the PC with a real drive of the 508 on its petrol engine and, since 2.7, with one of a 508 1.5 diesel. Your car may send less; then you see "--". Begin with `.\garage.cmd 3008 try`: it runs from the NAC's memory only, and a restart of the NAC takes all of it away.
@@ -361,10 +362,11 @@ Without this `on`, the next start is without Garage again.
 
 ### Step 6: Settings
 
-In the installer's window it is a step of its own, **Settings**, and you can open it at any time. It has two pages:
+In the installer's window it is a step of its own, **Settings**, and you can open it at any time. Its pages:
 
 - **What Garage shows:** Sport, Settings, Papers, Mods, Adjust, Designs, Break and Hills. A new car starts with *Settings* and *Papers* on.
 - **Values:** the price of a kWh and a litre, after how long a drive ends, the room for saved drives, when the engine counts as cold, where the tile is, the screen, massage.
+- **Car picture,** for hybrid and electric cars with the 10-inch screen: the car drawn in *My car* › *Overview*. Leave it on *Automatic* unless the wrong one is shown. These are Peugeot's own pictures, already on the screen: 508 SW Hybrid, 508 Fastback Hybrid, 3008 Hybrid, 5008 Hybrid, 508 PSE Fastback and SW, e-2008, e-208. With commands: `picture=29` in `garage.conf`, the numbers are listed there. Petrol and diesel cars have no such picture.
 
 Then **Send to the car**. With commands instead: in the folder you unpacked there is a file `508\garage.conf` (`install` has made it). Open it and change what you want:
 
