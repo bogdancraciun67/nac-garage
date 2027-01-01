@@ -629,6 +629,7 @@ static void live(double t, int on_line) {
     if (power_known() && v > 5) put(",\"per100\":%.0f", kw * 100 / v);
     else if (energy_on() && en.kw && v > 5) put(",\"per100\":%.0f", en.kw * 100 / v);
     if (known(F_SPEED)) put(",\"speed\":%.0f", v);
+    if (known(F_RANGE) && !fuel_only()) put(",\"range\":%d", (int)val[F_RANGE]);        /* beside the % in every page's header */
     if (known(F_SOC)) put(",\"soc\":%d", (int)val[F_SOC]);
     else if (level_about() > 0) put(",\"socabout\":%d", level_about());
     if (kind != ELECTRIC && known(F_FUEL)) put(",\"tank\":%d", (int)val[F_FUEL]);              /* %, for the page "Since" */

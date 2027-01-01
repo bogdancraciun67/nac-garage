@@ -261,7 +261,7 @@ Item {
         height: Style.ambiance.fcb_header_height
         visible: garage.read && garage.has.battery && garage.design_ === "" && !(sub.item && sub.item.level === true)
         live: reader.live
-        range: F.value(reader.car, 346)
+        range: reader.live.range !== undefined ? reader.live.range : F.value(reader.car, 346)        // car.json is not read on every page
     }
     Cold {                                        // the engine is still cold: beside the battery, or alone in a car without one
         id: chill

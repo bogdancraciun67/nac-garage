@@ -1,4 +1,4 @@
-# Garage 3.0
+# Garage 3.0.1
 
 **An app of its own on the Peugeot NAC Wave 4 screen, in the car's own look.** It shows what the car knows but keeps to itself.
 

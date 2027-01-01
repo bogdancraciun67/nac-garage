@@ -287,7 +287,7 @@ def private(a):
 
 
 def networks():
-    """(all addresses of this laptop, the private one of the way out, or else the first private one). Nothing is sent"""
+    """(all addresses of this laptop, the private ones of them: the way out first). Nothing is sent"""
     own = [i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -295,7 +295,24 @@ def networks():
             own = [s.getsockname()[0], *own]
     except OSError:
         pass
-    return own, [a for a in own if private(a)][:1]
+    return own, list(dict.fromkeys(a for a in own if private(a)))
+
+
+def sizes():
+    """{address of this laptop: how many leading bits its network has}, as Windows says. Nothing is sent"""
+    code, out = quiet('powershell', '-NoProfile', '-Command', 'Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { "$($_.IPAddress) $($_.PrefixLength)" }')
+    return {} if code else {a: int(n) for a, n in re.findall(r'^([\d.]+) (\d+)\s*$', out, re.M)}
+
+
+def rounds(own, net, bits):
+    """the addresses to look at, nearest first: the 254 beside the laptop on each private network, then the rest of a larger one (to 4094)"""
+    near = [[f'{a.rsplit(".", 1)[0]}.{n}' for n in range(1, 255)] for a in net]
+    for those in near:
+        yield [a for a in those if a not in own]
+    for a, those in zip(net, near):
+        if bits.get(a, 24) < 24:
+            seen = set(those) | set(own)
+            yield [str(x) for x in ipaddress.ip_network(f'{a}/{max(bits[a], 20)}', strict=False).hosts() if str(x) not in seen]
 
 
 def searched():
@@ -347,13 +364,15 @@ def find_wifi(car, last=''):
     own, net = networks()
     if not net:
         return []
-    base = net[0].rsplit('.', 1)[0]+'.'
-    if last.startswith(base) and last not in own and banner(last) and ask_nac(car, last) == 'mine':
+    if private(last) and last not in own and last.rsplit('.', 1)[0] in {x.rsplit('.', 1)[0] for x in net} and banner(last) and ask_nac(car, last) == 'mine':
         return [(last, 'mine')]
-    those = [a for a in (f'{base}{n}' for n in range(1, 255)) if a not in own]
-    with concurrent.futures.ThreadPoolExecutor(64) as pool:
-        open_ = [a for a, yes in zip(those, pool.map(banner, those)) if yes]
-    return [(a, kind) for a in open_[:8] if (kind := ask_nac(car, a))]
+    for those in rounds(own, net, sizes()):
+        with concurrent.futures.ThreadPoolExecutor(min(256, max(64, len(those)//4))) as pool:
+            open_ = [a for a, yes in zip(those, pool.map(banner, those)) if yes]
+        found = [(a, kind) for a in open_[:8] if (kind := ask_nac(car, a))]
+        if found:
+            return found
+    return []
 
 
 def connect_wifi(car, last=''):
@@ -366,7 +385,7 @@ def connect_wifi(car, last=''):
         return None, 'Two NACs answer in this Wi-Fi. Which one is this car\u2019s?', mine
     if found:
         return None, 'A NAC answers, but not the one of this car: the address of its Wi-Fi is not the one in your backup.', []
-    return None, 'Nobody found. Is the car\u2019s screen on, and in the same Wi-Fi as this laptop? Some guest networks and phone hotspots keep devices apart.', []
+    return None, 'Nobody found. Is the car\u2019s screen on, and in the same Wi-Fi as this laptop? Some guest networks and phone hotspots keep devices apart. If you know the car\u2019s address (a phone\u2019s hotspot often lists it), type it below.', []
 
 
 def weak(car, address, times=4):
@@ -673,6 +692,13 @@ class Window:
         self.button(f, 'Open the Wi-Fi list', lambda: quiet('cmd', '/c', 'start', 'ms-availablenetworks:'), big=False, side='left')
         for a in self.choices:                                   # two NACs answered
             self.button(f, a, lambda x=a: self.found(x, '', None), big=False, side='left')
+        if wifi:
+            f = self.row(pady=(self.px(10), 0))
+            self.text(f, 'Or type the car\u2019s address:', 15, DIM, side='left', pady=0)
+            self.typed = tk.Entry(f, font=self.font(15), width=16, bg=BG, fg='white', insertbackground='white')
+            self.typed.pack(side='left', padx=self.px(8))
+            self.typed.bind('<Return>', lambda _: self.connect(at=self.typed.get()))
+            self.button(f, 'Use it', lambda: self.connect(at=self.typed.get()), big=False, side='left')
         self.text(self.body, ('The first time ever the board is still needed, to open the car\'s screen once: \u201cHelp on the web\u201d, step 1.' if wifi else 'The first time ever? The board opens the car\'s screen once: \u201cHelp on the web\u201d, step 1.'), 15, DIM, pady=(self.px(10), 0))
 
     def link_changed(self):
@@ -682,9 +708,13 @@ class Window:
         self.choices, self.nac, self.state = [], None, None
         self.go('connect')
 
-    def connect(self, page=None):
+    def connect(self, page=None, at=None):
         if not self.may():
             return
+        if at is not None:
+            at = at.strip()
+            if not private(at):
+                return self.go('connect', 'That is not an address of a home or hotspot network, like 192.168.1.23 or 10.0.0.5.', False)
 
         car, wifi = self.car, link_of(self.car) == 'wifi'
         last = G.WS/car/'address.txt'
@@ -693,7 +723,10 @@ class Window:
         def work():
             choices = []
             try:
-                if wifi:
+                if at:
+                    kind = ask_nac(car, at)
+                    nac, wrong = (at, '') if kind in ('mine', 'nac') else (None, 'A NAC answers there, but not the one of this car.' if kind else f'No NAC answers at {at}. Is the car\u2019s screen on, and in the same Wi-Fi?')
+                elif wifi:
                     nac, wrong, choices = connect_wifi(car, last)
                 else:
                     nac, wrong = connect()
@@ -701,7 +734,7 @@ class Window:
                 nac, wrong = None, f'Windows did not say which networks there are ({e}). Please try again.'
             self.events.put(('found', nac, wrong, page, choices))
         self.choices = []
-        self.waiting('Looking for the car', 'This takes up to 20 seconds.')
+        self.waiting('Looking for the car', 'This takes up to a minute.')
         self.job = threading.Thread(target=work, daemon=True)
         self.job.start()
 

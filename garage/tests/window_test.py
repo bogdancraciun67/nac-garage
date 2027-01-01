@@ -212,6 +212,12 @@ def main():
             press('Same Wi-Fi'); ok('NOTHING IS SEARCHED BEFORE THE PRESS', asked, []); has('and said', said(), 'join your Wi-Fi', 'never a public one', 'Android Auto (mod 02)', 'VPN', '(192.168.1.1 to .254)'); ok('the other way is not on the page', 'OPEN-MY-NAC' in said(), False); shot('17-wifi')
             press('Connect'); ok('the NAC is found, the NAS is not taken', (w.nac, (nac.ws/'ds-3/address.txt').read_text().strip()), ('192.168.1.30', '192.168.1.30')); ok('only this network, only its 254 addresses', [a for a in set(asked) if not a.startswith('192.168.1.')] + (['too many'] if len(set(asked)) > 254 else []), [])
             asked.clear(); w.nac = None; w.go('connect'); press('Connect'); ok('the address of last time comes first, and is enough', (w.nac, asked), ('192.168.1.30', ['192.168.1.30']))
+            real_sizes = W.sizes
+            W.sizes = lambda: {'10.18.108.5': 22}; W.networks = lambda: (['10.18.108.5'], ['10.18.108.5']); there = {'10.18.110.7': 'mine'}; asked.clear()
+            ok('a larger network: the rest of it is looked at too', W.find_wifi('ds-3'), [('10.18.110.7', 'mine')]); ok('... nearest first, and only that network', (asked[0].startswith('10.18.108.'), [a for a in asked if not a.startswith(('10.18.108.', '10.18.109.', '10.18.110.', '10.18.111.'))]), (True, []))
+            W.sizes = real_sizes; W.networks = lambda: (['192.168.1.5'], ['192.168.1.5'])
+            there = {'172.20.5.9': 'mine'}; w.go('connect'); w.connect(at=' 172.20.5.9 '); wait(); ok('a typed address is used', w.nac, '172.20.5.9')
+            w.nac = None; w.go('connect'); w.connect(at='8.8.8.8'); ok('... never one outside a home network', (w.nac, w.job), (None, None)); has('and said', said(), 'not an address of a home'); (nac.ws/'ds-3/address.txt').write_text('192.168.1.30\n')
             there = {'192.168.1.30': 'other'}; w.nac = None; w.go('connect'); press('Connect'); ok('another car\'s NAC: not taken', w.nac, None); has('and said', said(), 'not the one of this car')
             there = {}; w.go('connect'); press('Connect'); has('nobody', said(), 'Nobody found', 'guest networks'); ok('not connected', w.nac, None)
             there = {'192.168.1.30': 'mine', '192.168.1.31': 'mine'}; (nac.ws/'ds-3/address.txt').unlink(); w.go('connect'); press('Connect'); ok('two: asked which', w.nac, None); has('asked', said(), 'Two NACs answer'); shot('18-two'); press('192.168.1.31'); ok('taken', w.nac, '192.168.1.31')

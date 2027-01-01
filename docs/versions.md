@@ -4,6 +4,7 @@
 
 | Version | Date | What is new |
 |---|---|---|
+| **3.0.1** | January 2027 | the range in the header follows the battery %; the Wi-Fi search covers larger networks, and you can type the car's address. Already on 3.0: press *Install again* |
 | **3.0** | January 2027 | totals since the last charge or refuelling, a list of charges, choose the pages, your car's own weight, nac_unchained 2.2, the installer can use your own Wi-Fi |
 | **2.9** | 31 December 2026 | the installer also installs the mods, updating from a new folder repaired, choose the car picture |
 | **2.8** | 31 December 2026 | three styles for the battery over Android Auto and CarPlay, mod 29 published. Two small faults repaired: copying drives to the PC, and energy counted after the car slept |
