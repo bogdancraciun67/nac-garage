@@ -11,7 +11,7 @@
 // map: how fast its battery can be charged at which % and temperature is known (Charge.js), and the recorder says about how warm it is (reader/cell.h).
 // reach: kWh in 1 % of the battery while driving at 1 degree; with it the range on each kind of road is worked out (Reach.js). Found on 29 December 2026: 11 % for 3.9 kWh, and the car's own
 // range (86 km with 36 % at 15.9 kWh/100 km) says the same.
-// mass: kg with one person in it, about (Peugeot's data sheets). What a climb costs (Format.js, hill).
+// mass: kg with one person in it, about (Peugeot's data sheets). What a climb costs (Format.js, hill). The owner's own number comes first: mass_kg= in garage.conf.
 // scale: what the needle of the 508's own power gauge means in kW, because this car does not say its battery's power. The needle shows the share of the full
 // power of the chosen drive mode, so 1 % is worth more in Hybrid (225 hp) than in Electric (110 hp). modes: [needle %, kW], straight lines between them;
 // km: kWh in one km of range won. Worked out from two recorded drives (reports/508 - kW from the needle.md). Without heating, lights and computers.
@@ -34,6 +34,8 @@ function kind(conf) {
     if (!said) return car ? car.kind : "unknown"
     return said !== "unknown" && NAMES[said] && (!car || car.kind === said) ? said : "unknown"
 }
+// mass_kg= in garage.conf: the car with its driver, as its owner knows it. Anything that is not a sensible number counts for nothing
+function weight(text) { return /^\s*\d{3,4}\s*$/.test(text || "") && Number(text) >= 800 && Number(text) <= 3500 ? Number(text) : 0 }
 function of(conf) {
     var k = kind(conf), known = k !== "unknown", own = CARS[conf.car], twin = CARS[conf.like]
     var car = own ? own : twin && twin.kind === k ? {scale: twin.scale, percent: twin.percent, map: twin.map, reach: twin.reach, mass: twin.mass} : {}
@@ -55,7 +57,7 @@ function of(conf) {
         percent: known && car.percent || 0,            // kWh in 1 % of the battery, until the drives say it
         map: known && !!car.map,                       // what a fast charger can give: the map of the battery
         reach: known && car.reach || 0,                // how far it goes on each kind of road
-        mass: known && car.mass || 0,                  // what a climb costs
+        mass: known && (weight(conf.mass_kg) || car.mass) || 0,      // what a climb costs
         massage: known && massage,
         rear: known && !!(car.rear || (!own && k === "hybrid" && conf.rear === "on")),
         carline: picked || known && car.carline || 0,  // 0: no pictures of its drive
