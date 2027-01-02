@@ -28,6 +28,9 @@ class Control:
         for child in self.winfo_children():
             child.destroy()
 
+    def keys(self):
+        return self.options.keys()
+
     def cget(self, key):
         return self.options.get(key, '')
 
@@ -48,9 +51,9 @@ class Control:
     def invoke(self):
         if self['state'] == 'disabled':
             return
-        if self.kind == 'Radiobutton':
+        if self.kind in ('Radiobutton', 'TRadiobutton'):
             self['variable'].set(self['value'])
-        elif self.kind == 'Checkbutton':
+        elif self.kind in ('Checkbutton', 'TCheckbutton'):
             var = self['variable']
             var.set(int(not var.get()))
         self['command']()
@@ -101,8 +104,39 @@ class Root(Control):
     title = geometry = resizable = protocol = attributes = lower = update_idletasks = Control.noop
 
 
+class ButtonStyle:
+    def __init__(self, root):
+        self.options = {}
+        self.states = {}
+
+    def theme_use(self, theme):
+        self.theme = theme
+
+    def configure(self, name, **options):
+        self.options[name] = options
+
+    def map(self, name, **states):
+        self.states[name] = states
+
+    def lookup(self, name, key, state=()):
+        for *flags, color in self.states[name].get(key, []):
+            if all((flag.lstrip('!') in state) != flag.startswith('!') for flag in flags):
+                return color
+        return self.options[name][key]
+
+
+class ThemedControl(Control):
+    def state(self):
+        if self.kind == 'TButton':
+            return ()
+        selected = self['variable'].get() == (self['value'] if self.kind == 'TRadiobutton' else 1)
+        return ('selected',) if selected else ()
+
+
 def controls():
-    ui = SimpleNamespace()
+    ui = SimpleNamespace(ttk=SimpleNamespace(Style=ButtonStyle, Widget=ThemedControl))
+    for name in ('Button', 'Checkbutton', 'Radiobutton'):
+        setattr(ui.ttk, name, partial(ThemedControl, 'T'+name))
     for name in 'Frame Canvas Entry Button Label Radiobutton Checkbutton Text'.split():
         setattr(ui, name, partial(Control, name))
 

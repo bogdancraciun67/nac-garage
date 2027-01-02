@@ -165,6 +165,8 @@ exec /bin/sleep "$1"
         if HEADLESS:
             from window_headless import controls
             W.tk = controls()
+            if MAC:
+                W.ttk = W.tk.ttk
         W.G.PROBE = mac_tools(top, nac) if MAC else top/'probe.cmd'
         probe_cmd = ['/bin/bash', str(W.G.PROBE)] if MAC else ['cmd', '/c', str(W.G.PROBE)]
         garage = lambda *more: subprocess.run([sys.executable, '-X', 'utf8', str(top/'garage/tools/garage.py'), 'ds-3', *more, '--yes'], stdin=subprocess.DEVNULL, capture_output=True).returncode
@@ -176,7 +178,7 @@ exec /bin/sleep "$1"
             ok('... and Garage', garage('install'), 0); (nac.s/'good').write_text(nac.text(nac.g/'run/version')+'\n', newline='\n'); ok('... switched on', garage('on'), 0)
         w = W.Window(place='+20+20'); w.root.attributes('-alpha', 0); w.root.lower()        # outside the screen Windows would not paint it
         w.root.report_callback_exception = lambda *e: ok('a click that went wrong: '+''.join(traceback.format_exception(*e))[-900:], False)
-        texts = lambda: [str(c.cget('text')) for c in widgets(w.root) if c.winfo_class() in ('Label', 'Button', 'Checkbutton', 'Radiobutton') and str(c.cget('text'))]
+        texts = lambda: [str(c.cget('text')) for c in widgets(w.root) if c.winfo_class() in ('Label', 'Button', 'TButton', 'Checkbutton', 'Radiobutton', 'TCheckbutton', 'TRadiobutton') and str(c.cget('text'))]
         said = lambda: ' | '.join(texts())
 
         def wait(seconds=40):
@@ -189,8 +191,12 @@ exec /bin/sleep "$1"
                     return
             raise SystemExit(f'the window hangs: {w.page} {said()} {w.said}')
 
+        def option_color(label):
+            control = next(c for c in widgets(w.root) if c.winfo_class() in ('TCheckbutton', 'TRadiobutton') and c.cget('text') == label)
+            return w.style.lookup(control.cget('style'), 'background', control.state())
+
         def press(words, then=True):
-            b = [c for c in widgets(w.root) if c.winfo_class() in ('Button', 'Checkbutton', 'Radiobutton') and str(c.cget('text')) == words]
+            b = [c for c in widgets(w.root) if c.winfo_class() in ('Button', 'TButton', 'Checkbutton', 'Radiobutton', 'TCheckbutton', 'TRadiobutton') and str(c.cget('text')) == words]
             ok(f'"{words}" is there on {w.page}', len(b), 1)
             if not b:
                 raise SystemExit(said()+'\n----\n'+w.said)
@@ -213,6 +219,35 @@ exec /bin/sleep "$1"
             ok('pictures to choose: hybrids and electric cars, none for a diesel', [len(W.pictures(c)) for c in ('508', 'e2008', '508-diesel')], [6, 2, 0])
             older.parent.mkdir(); older.write_text('car=older\npowertrain=hybrid\nscreen=7\n', encoding='utf-8'); ok('and none on the small screen', W.pictures('older'), []); shutil.rmtree(older.parent)
             # ---- the car
+            from unittest.mock import Mock
+            for normal, choice in [(W.BLUE, False), (W.CARD, False), (W.CARD, True)]:
+                events, options = {}, {'state': 'normal'}
+                button = Mock(bind=events.__setitem__, configure=options.update, cget=options.get)
+                W.windows_hover(button, normal, choice)
+                events['<Enter>'](None)
+                ok('Windows hover', options['bg'], W.BLUE_HOVER if normal == W.BLUE else W.LINE)
+                if choice:
+                    ok('Windows selected hover', options['selectcolor'], W.BLUE_HOVER)
+                events['<Leave>'](None)
+                ok('Windows restore', options['bg'], normal)
+                if choice:
+                    ok('Windows selection restored', options['selectcolor'], W.BLUE)
+            if MAC:
+                def colors():
+                    return tuple(w.style.lookup('Garage.TButton', key, state)
+                                 for state in ((), ('active',), ('background',))
+                                 for key in ('background', 'foreground'))
+                w.mac_colors(True)
+                normal = colors()
+                ok('macOS: grey buttons brighten on hover', normal, ('#8c949b', W.TEXT, '#a1a9b0', W.TEXT, '#8c949b', W.TEXT))
+                ok('press takes precedence over hover', w.style.lookup('Garage.TButton', 'background', ('pressed', 'active')), '#788189')
+                ok('selected option stays blue on hover', w.style.lookup('Pick15.TButton', 'background', ('selected', 'active')), W.BLUE_HOVER)
+                ok('unselected option brightens on hover', w.style.lookup('Pick15.TButton', 'background', ('active',)), W.LINE)
+                for _ in range(2):
+                    w.mac_colors(False)
+                    ok('inactive: same palette dimmed', colors(), ('#6d7379', '#bdbfc1')*3)
+                    w.mac_colors(True)
+                    ok('activation restores original colors', colors(), normal)
             shot('1-car'); ok('at first: which car?', where(), ('car', '1234567')); has('the three that Garage knows', said(), 'Peugeot 508 Hybrid \u00b7 225 hp', 'Peugeot 508 PSE \u00b7 360 hp', 'Peugeot e-2008', 'Another car')
             w.car = 'e2008'; w.another(); w.name.set('508'); press('Go on'); ok('a name that is refused: THE CAR FROM BEFORE STAYS', (w.car, w.page, (nac.ws/'508').exists()), ('e2008', 'car', False)); w.choose(''); w.go('car')
             press('Another car \u2026'); shot('2-new'); w.name.set('My car!'); press('Go on'); has('a name that is no name', said(), 'Only small letters'); ok('nothing was made', list(nac.ws.iterdir()), [])
@@ -231,6 +266,14 @@ exec /bin/sleep "$1"
             has('the weight Garage takes, of the sister car', said(), 'empty: about 1640'); w.form[2]['mass_kg'].set('700'); press('Keep these settings')
             has('a weight that is none', said(), 'a whole number of kg from 800 to 3500'); ok('nothing was saved', (W.chosen('ds-3'), 'mass_kg=700' in conf.read_text(encoding='utf-8')), (False, False))
             w.form[2]['mass_kg'].set(' 1780 '); press('lei'); press('Connectivity')
+            if MAC:
+                choices = ('Values', 'lei', '€', 'Connectivity', 'Vehicle Apps')
+                expected = (W.BLUE, W.BLUE, W.CARD, W.BLUE, W.CARD)
+                ok('selected settings stand out', tuple(map(option_color, choices)), expected)
+                w.mac_colors(False)
+                ok('selection stays visible when dimmed', tuple(map(option_color, choices)), tuple(w.shades[c] for c in expected))
+                w.mac_colors(True)
+                ok('selection after activation', tuple(map(option_color, choices)), expected)
             press('Car picture'); shot('6-picture'); ok('the electric ones only', [x in said() for x in ('Automatic', 'e-208', 'PSE')], [True, True, False]); press('e-208')
             press('Keep these settings'); ok('saved, then install', where(), ('install', '\u2713\u2713\u2713\u2713567'))
             ok('in the file', [x in conf.read_text(encoding='utf-8').splitlines() for x in ('price_kwh=1.30', 'money=lei', 'tile=connectivity', 'settings=on', 'papers=on', 'sport=off', 'picture=26', 'mass_kg=1780')], [True]*8); shot('6-install')
@@ -278,7 +321,10 @@ exec /bin/sleep "$1"
         if PART == 'c':
             ok('all steps are done', where(), ('done', '\u2713'*7))
             # ---- what it shows, and the rest
-            w.go('settings'); shot('12-parts'); press('Break'); press('Designs'); press('Send to the car')
+            w.go('settings'); shot('12-parts'); press('Break'); press('Designs')
+            if MAC:
+                ok('checked options are blue', (option_color('Break'), option_color('Designs')), (W.BLUE, W.BLUE))
+            press('Send to the car')
             ok('the parts are on the car', re.findall(r'^(break|designs|sport)=(\w+)', nac.text(nac.g/'garage.conf'), re.M), [('sport', 'off'), ('designs', 'on'), ('break', 'on')]); ok('and like= is still there', 'like=e2008' in nac.text(nac.g/'garage.conf'))
             press('More'); shot('13-more'); press('Look again'); has('look again', said(), f'Garage {w.new}, switched on'); press('Details'); has('the whole answer', w.said, 'installed in /opt/garage'); shot('14-details'); press('Back'); ok('and back', w.page, 'more')
             press('Copy my drives'); has('the drives', said(), 'Your drives are on this PC'); ok('really', (nac.ws/'ds-3/garage-data').is_dir())
