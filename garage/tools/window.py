@@ -19,6 +19,7 @@ import threading
 import time
 import traceback
 import tkinter as tk
+from tkinter import ttk
 import webbrowser
 from pathlib import Path
 
@@ -458,6 +459,20 @@ class Job(threading.Thread):
 
 # ---- the window ----
 BG, SIDE, CARD, LINE, TEXT, DIM, BLUE, GREEN, WARN = '#0c1117', '#111922', '#18222d', '#2a3745', '#f2f5f8', '#93a1b0', '#1f8fe0', '#5fd08a', '#ffb454'
+BLUE_HOVER = '#40a2ef'
+
+
+def windows_hover(widget, normal, choice=False):
+    # Win32 Tk reserves activebackground for the mouse-down state.
+    hover = {'bg': BLUE_HOVER if normal == BLUE else LINE}
+    idle = {'bg': normal}
+    if choice:
+        hover['selectcolor'] = BLUE_HOVER
+        idle['selectcolor'] = BLUE
+    widget.bind('<Enter>', lambda _: widget.configure(**hover) if widget.cget('state') != 'disabled' else None)
+    widget.bind('<Leave>', lambda _: widget.configure(**idle))
+
+
 STEPS = [('car', 'Your car'), ('connect', 'Connect'), ('backup', 'Backup'), ('settings', 'Settings'), ('install', 'Install'), ('restart', 'Restart the screen'), ('keep', 'Keep it')]
 
 
@@ -494,6 +509,14 @@ class Window:
             ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.windll.user32.GetParent(self.root.winfo_id()), 20, ctypes.byref(ctypes.c_int(1)), 4)
         except (NameError, AttributeError, OSError):
             pass
+        if sys.platform == 'darwin':
+            # Aqua paints a white system bezel over the requested button background.
+            self.style = ttk.Style(self.root)
+            self.style.theme_use('clam')
+            self.mac_colors(True)
+            self.root.bind('<Activate>', lambda e: self.mac_colors(True) if e.widget is self.root else None)
+            self.root.bind('<Deactivate>', lambda e: self.mac_colors(False) if e.widget is self.root else None)
+            self.root.bind('<Map>', lambda e: self.shade(e.widget) if not self.active else None)
         self.root.after(50, self.look)
         self.go('car')
 
@@ -511,17 +534,80 @@ class Window:
         label.pack(anchor='w', **{'pady': (0, self.px(10)), **pack})
         return label
 
-    def button(self, where, words, do, big=True, color=BLUE, side=None, **pack):
-        b = tk.Button(where, text=words, command=do, font=self.font(20 if big else 16, big), fg=TEXT, bg=color if big else CARD, activebackground=LINE, activeforeground=TEXT, disabledforeground=DIM,
-                      relief='flat', bd=0, highlightthickness=1 if not big else 0, highlightbackground=LINE, cursor='hand2', padx=self.px(26 if big else 16), pady=self.px(12 if big else 7))
+    def mac_colors(self, active):
+        self.active = active
+        face, pressed, edge = '#8c949b', '#788189', '#505a64'
+        colors = (BG, SIDE, CARD, LINE, TEXT, DIM, BLUE, GREEN, WARN, face, pressed, edge)
+        dark = {c: '#' + ''.join(f'{round(int(c[i:i+2], 16)*0.78):02x}' for i in (1, 3, 5)) for c in colors}
+        self.shades = {v: k for k, v in dark.items()} if active else dark
+        text = TEXT
+        if not active:
+            text, face, pressed, edge = (dark[c] for c in (TEXT, face, pressed, edge))
+        self.style.configure('Garage.TButton', foreground=text, background=face, bordercolor=edge,
+                             lightcolor=face, darkcolor=face, relief='flat', width=0, font=self.font(16))
+        button_fill = [('pressed', pressed), ('active', '#a1a9b0' if active else face), ('!active', face)]
+        self.style.map('Garage.TButton', background=button_fill, lightcolor=button_fill, darkcolor=button_fill,
+                       bordercolor=[('focus', text), ('!focus', edge)])
+        self.style.configure('Big.Garage.TButton', font=self.font(20, True))
+        self.style.configure('Car.Garage.TButton', font=self.font(20), anchor='w')
+
+        # Keep the button layout, but let the bound variable drive ttk's selected state.
+        selected, idle = (BLUE, CARD) if active else (dark[BLUE], dark[CARD])
+        fill = [('selected', 'active', BLUE_HOVER if active else selected), ('selected', selected),
+                ('active', LINE if active else idle), ('!active', idle)]
+        for size in (13, 14, 15, 17):
+            style = f'Pick{size}.TButton'
+            padding = (self.px(14), self.px(6)) if size > 15 else (self.px(10), self.px(3))
+            self.style.configure(style, font=self.font(size, True), padding=padding, relief='flat',
+                                 foreground=text, background=idle, anchor='w' if size == 14 else 'center')
+            self.style.map(style, background=fill, lightcolor=fill, darkcolor=fill,
+                           bordercolor=[('focus', text), *fill], relief=[('selected', 'flat'), ('!selected', 'flat')])
+
+        def update(widget):
+            self.shade(widget)
+            for child in widget.winfo_children():
+                update(child)
+        update(self.root)
+
+    def shade(self, widget):
+        if isinstance(widget, ttk.Widget):
+            return
+        for key in {'background', 'foreground', 'selectcolor', 'activebackground', 'activeforeground'}.intersection(widget.keys()):
+            value = self.shades.get(str(widget[key]))
+            if value:
+                widget.configure(**{key: value})
+
+    def button(self, where, words, do, big=True, color=BLUE, side=None, car=False, compact=False, **pack):
+        x, y = self.px(26 if big else 16), self.px(5 if compact else 12 if big else 7)
+        if sys.platform == 'darwin':
+            style = 'Car.Garage.TButton' if car else 'Big.Garage.TButton' if big else 'Garage.TButton'
+            b = ttk.Button(where, text=words, command=do, style=style, padding=(x, y), cursor='hand2')
+            if car:
+                b.configure(width=44)
+        else:
+            b = tk.Button(where, text=words, command=do, font=self.font(20 if big else 16, big), fg=TEXT, bg=color if big else CARD, activebackground=LINE, activeforeground=TEXT, disabledforeground=DIM,
+                          relief='flat', bd=0, highlightthickness=1 if not big else 0, highlightbackground=LINE, cursor='hand2', padx=x, pady=y)
+            if car:
+                b.configure(font=self.font(20), width=44, anchor='w', bg=color)
+            if sys.platform == 'win32':
+                windows_hover(b, color if big or car else CARD)
         b.pack(**{**({'side': side, 'padx': (0, self.px(12))} if side else {'anchor': 'w', 'pady': (0, self.px(10))}), **pack})
         return b
 
     def pick(self, where, words, var, value=None, do=None, width=0, size=17, **pack):
         """a choice as a button that lights up: one of several (value), or on and off"""
-        look = dict(text=words, variable=var, command=do or (lambda: None), indicatoron=False, font=self.font(size, True), fg=TEXT, bg=CARD, selectcolor=BLUE, activebackground=LINE, activeforeground=TEXT,
-                    relief='flat', offrelief='flat', overrelief='flat', bd=0, highlightthickness=0, cursor='hand2', padx=self.px(14 if size > 15 else 10), pady=self.px(6 if size > 15 else 3), width=width)
-        c = tk.Checkbutton(where, **look) if value is None else tk.Radiobutton(where, value=value, **look)
+        look = dict(text=words, variable=var, command=do or (lambda: None), cursor='hand2', width=width)
+        if sys.platform == 'darwin':
+            look.update(style=f'Pick{size}.TButton')
+            controls = ttk
+        else:
+            look.update(indicatoron=False, font=self.font(size, True), fg=TEXT, bg=CARD, selectcolor=BLUE,
+                        activebackground=LINE, activeforeground=TEXT, relief='flat', offrelief='flat', overrelief='flat',
+                        bd=0, highlightthickness=0, padx=self.px(14 if size > 15 else 10), pady=self.px(6 if size > 15 else 3))
+            controls = tk
+        c = controls.Checkbutton(where, **look) if value is None else controls.Radiobutton(where, value=value, **look)
+        if sys.platform == 'win32':
+            windows_hover(c, CARD, choice=True)
         c.pack(**pack)
         return c
 
@@ -628,7 +714,7 @@ class Window:
         self.title('Which car is it?', f'Garage is for the NAC Wave 4 screen with firmware 44.07.33.32 or 44.06.44.22. On any other it stops and changes nothing.')
         for name, words in cars():
             words += f' \u00b7 {MOTORS[name]}' if name in MOTORS else ''
-            self.button(self.body, words, lambda n=name: self.choose(n), big=False).configure(font=self.font(20), width=44, anchor='w', bg=BLUE if name == self.car else CARD)
+            self.button(self.body, words, lambda n=name: self.choose(n), big=False, car=True, color=BLUE if name == self.car else CARD)
         self.button(self.body, 'Another car \u2026', self.another, big=False)
 
     def choose(self, car):
@@ -1028,7 +1114,8 @@ class Window:
             column.pack(side='left', anchor='n', padx=(0, self.px(6)))
         for i, n in enumerate(numbers):
             c = self.pick(columns[i//((len(numbers)+1)//2)], f'{n}  {MODS[n]}'+('  \u2713 on the car' if n in on else ''), self.ticks[n], size=14, width=36, pady=(0, self.px(3)))
-            c.configure(anchor='w')
+            if sys.platform != 'darwin':
+                c.configure(anchor='w')
         bases = [] if self.car in M.BASE or self.car in M.CLUSTERS or '06' in on else sorted(x.stem[5:] for x in (M.folder_of(M.releases()[0][0], '06')/'bases').glob('base-*.config'))
         if bases:                                                # mod 06 asks which car the cluster is from; a car it does not know by name is asked here
             self.text(self.body, 'For 06: which instrument cluster is yours?', 14, DIM, pady=(self.px(4), self.px(2)))
@@ -1047,7 +1134,7 @@ class Window:
         notes.append('29 needs 03. 04 and 06 never together.')
         self.text(self.body, ' '.join(notes), 13, DIM, pady=(self.px(6), self.px(4)))
         f = self.row()
-        self.button(f, 'Install the ticked mods', self.mods_install, side='left').configure(pady=self.px(5))
+        self.button(f, 'Install the ticked mods', self.mods_install, side='left', compact=True)
         if on:
             self.button(f, 'Remove the old mods', self.mods_remove, big=False, side='left')
         self.button(f, 'Look again', self.mods_look, big=False, side='left')
